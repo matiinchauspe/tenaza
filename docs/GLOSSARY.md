@@ -122,9 +122,15 @@ longer applies). Tenaza never runs a command on its own initiative.
 _Avoid_: Approval, ack
 
 **Live surface**:
-The local surface the Daemon serves, in the browser or the terminal, where the human watches their
-Sessions and Inbox change on their own, and acts on them.
+The page the Daemon serves in the browser, where the human watches their Sessions and Inbox
+change on their own, and acts on them — the whole board.
 _Avoid_: Dashboard, UI, panel, board, TUI
+
+**Glance**:
+A compact view of the Live surface docked beside an agent's transcript, one line per project, for
+noticing what needs the human without leaving the Session. Not bound to show what the Live surface
+shows.
+_Avoid_: Panel, sidebar, mod, widget
 
 **Daemon**:
 The Tenaza process kept running by the OS service manager: it serves the Live surface, notices

@@ -175,6 +175,11 @@ export function daemonTokenPath(home: string = tenazaHome()): string {
   return path.join(home, "state", "daemon.token");
 }
 
+/** The port the running Daemon actually bound — `--port` may differ from the default, and `--port 0` lets the OS pick. */
+export function daemonPortPath(home: string = tenazaHome()): string {
+  return path.join(home, "state", "daemon.port");
+}
+
 /**
  * Where the Daemon's browser-opener test seam records "what URL would
  * have been opened" when `TENAZA_OPEN_RECORDER` swaps the real `open`

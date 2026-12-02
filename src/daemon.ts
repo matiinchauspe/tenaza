@@ -12,6 +12,7 @@ import {
   readAlive,
   readDaemonToken,
   writeAlive,
+  writeDaemonPort,
   writeDaemonToken,
 } from "./daemonlink";
 import { runFocusPlan } from "./focus";
@@ -20,6 +21,7 @@ import { createSessionLogCache, readAllSessionEvents, readAllSessionEventsCached
 import { notifyUnnotifiedInboxItems } from "./notify";
 import {
   daemonAlivePath,
+  daemonPortPath,
   daemonTokenPath,
   DEFAULT_DAEMON_PORT,
   humanLogPath,
@@ -111,6 +113,7 @@ function removeIfExists(file: string): void {
 export function clearDaemonFiles(home: string): void {
   removeIfExists(daemonAlivePath(home));
   removeIfExists(daemonTokenPath(home));
+  removeIfExists(daemonPortPath(home));
 }
 
 // ---------------------------------------------------------------------------
@@ -926,6 +929,7 @@ export async function runUi(options: RunUiOptions = {}): Promise<number> {
 
   const boundPort = server.port ?? port;
   writeDaemonToken(home, ctx.token);
+  writeDaemonPort(home, boundPort);
   writeAlive(home);
   const url = buildDaemonUrl(boundPort, ctx.token);
 

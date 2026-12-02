@@ -6,15 +6,7 @@ export function tenazaHome(): string {
   return process.env.TENAZA_HOME ?? path.join(homedir(), ".tenaza");
 }
 
-/**
- * The Live surface's own default port; `--port` overrides it for a given
- * `tenaza ui` launch. Lives here, not in `daemon.ts` — that module imports
- * `./ui/index.html` at module scope (Bun's HTML-import bundling of the
- * whole React app), and `fence.ts` needs this constant on the PreToolUse
- * hook's hot path. Importing `daemon.ts` there would drag that bundling
- * cost into every hook call; `paths.ts` carries no such cost.
- */
-export const DEFAULT_DAEMON_PORT = 4747;
+export { DEFAULT_DAEMON_PORT } from "./daemonport";
 
 export function policyPath(home: string = tenazaHome()): string {
   return path.join(home, "config", "policy.toml");

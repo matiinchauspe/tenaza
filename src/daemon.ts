@@ -109,7 +109,11 @@ function removeIfExists(file: string): void {
   }
 }
 
-/** Not required for correctness — a crashed Daemon leaves the same files behind, and `probeExistingDaemon` below never trusts their mere presence either way — but it closes the harmless window where a leftover token could still open a URL for a Daemon that already exited cleanly. */
+/**
+ * Not required for correctness: a crashed Daemon leaves these files too, and
+ * `probeExistingDaemon` never trusts them. It stops a leftover token opening
+ * a URL for a Daemon that exited.
+ */
 export function clearDaemonFiles(home: string): void {
   removeIfExists(daemonAlivePath(home));
   removeIfExists(daemonTokenPath(home));

@@ -1,7 +1,7 @@
 #!/usr/bin/env bun
 import { runClaudeHookSafely } from "./adapters/claude";
 import { handleFakeHook } from "./adapters/fake";
-import { buildDaemonUrl, isHeartbeatFresh, readAlive, readDaemonToken } from "./daemonlink";
+import { buildDaemonUrl, isHeartbeatFresh, readAlive, readDaemonPort, readDaemonToken } from "./daemonlink";
 import { openBrowser, runUi } from "./daemon";
 import { readHealth, recordDegraded, recordHealthy } from "./health";
 import { MIN_SHORT_HASH_LENGTH, resolvePrefix } from "./identity";
@@ -293,29 +293,20 @@ function runInitCommand(): number {
   return 0;
 }
 
+const DAEMON_DOWN_HINT =
+  "tenaza: el Daemon no está corriendo — arrancalo con `brew services start tenaza` " +
+  "(si lo instalaste con Homebrew) o con `tenaza ui`\n";
+
 /**
- * `tenaza open`: the CLI half of the plugin's `/tenaza` command — its own
- * markdown command file is a thin wrapper that just runs this and relays
- * its output verbatim, so the actual logic stays testable in bun rather
- * than living in the markdown prompt.
- *
- * Reuses the same heartbeat-freshness rule the live-answering hold
- * already reads (`isHeartbeatFresh`/`DEFAULT_HEARTBEAT_STALE_MS`,
- * `daemonlink.ts`) rather than a second threshold for "is the Daemon up".
- * Daemon up → opens the view with its token URL, the same
- * `buildDaemonUrl`/`openBrowser` `tenaza ui` itself uses when it hands
- * off to an already-running instance. Down → starts nothing at all and
- * prints how to start it by hand. Always exits 0 — a Daemon that happens
- * to be down is an ordinary, expected outcome here, never a CLI error.
+ * `tenaza open`: the logic behind the plugin's `/tenaza` command, kept here
+ * so bun tests it rather than the markdown prompt. Always exits 0: a Daemon
+ * that is down is an ordinary outcome, never a CLI error.
  */
 async function runOpen(): Promise<number> {
   const home = tenazaHome();
   const alive = readAlive(home);
   if (!isHeartbeatFresh(alive, new Date())) {
-    process.stdout.write(
-      "tenaza: el Daemon no está corriendo — arrancalo con `brew services start tenaza` " +
-        "(si lo instalaste con Homebrew) o con `tenaza ui`\n",
-    );
+    process.stdout.write(DAEMON_DOWN_HINT);
     return 0;
   }
 
@@ -324,6 +315,44 @@ async function runOpen(): Promise<number> {
   openBrowser(home, url);
   process.stdout.write(`tenaza: abriendo ${url}\n`);
   return 0;
+}
+
+/**
+ * `tenaza focus <session-id>`: the Daemon's focus route for a client that is
+ * not a browser. The token is read here, in this process, so whoever spawns
+ * the verb never holds it.
+ */
+async function runFocus(sessionId: string | undefined): Promise<number> {
+  if (!sessionId) {
+    process.stderr.write("tenaza: usage: tenaza focus <session-id>\n");
+    return 1;
+  }
+
+  const home = tenazaHome();
+  if (!isHeartbeatFresh(readAlive(home), new Date())) {
+    process.stderr.write(DAEMON_DOWN_HINT);
+    return 1;
+  }
+
+  const port = readDaemonPort(home);
+  const token = readDaemonToken(home) ?? "";
+  const url = `http://127.0.0.1:${port}/sessions/${encodeURIComponent(sessionId)}/focus?token=${token}`;
+
+  let res: Response;
+  try {
+    res = await fetch(url, { method: "POST", signal: AbortSignal.timeout(5000) });
+  } catch {
+    process.stderr.write(`tenaza: could not reach the Daemon on port ${port}\n`);
+    return 1;
+  }
+
+  if (res.ok) return 0;
+  if (res.status === 404) {
+    process.stderr.write(`tenaza: unknown Session ${sessionId}\n`);
+    return 1;
+  }
+  process.stderr.write(`tenaza: the Daemon refused to focus ${sessionId} (HTTP ${res.status})\n`);
+  return 1;
 }
 
 /**
@@ -401,6 +430,10 @@ async function main(argv: string[]): Promise<number> {
 
   if (command === "open") {
     return await runOpen();
+  }
+
+  if (command === "focus") {
+    return await runFocus(subcommand);
   }
 
   if (command === "run") {

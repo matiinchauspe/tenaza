@@ -60,7 +60,7 @@ class Tenaza < Formula
 
   def caveats
     <<~EOS
-      Next: run `tenaza init` — writes a starter Policy and wires up the statusline.
+      Next: run `tenaza init` — writes a starter Policy, wires up the statusline and installs the Claude Code plugin.
       Safe to re-run any time; it never overwrites a Policy or a statusline you already have.
 
       The Daemon (the Live surface's board, live answering) is OPT-IN.

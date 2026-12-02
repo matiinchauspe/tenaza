@@ -70,15 +70,17 @@ full name is how you tell it you trust this one. A plain `brew install tenaza` f
 "Refusing to load formula … from untrusted tap". If you see that error, run
 `brew trust --formula matiinchauspe/tenaza/tenaza`.
 
-Then, in Claude Code:
+`tenaza init` writes a starter Policy to `~/.tenaza/config/policy.toml`, sets up the
+statusline, and installs Tenaza's Claude Code plugin. It never overwrites a Policy or a statusline
+you already have, and leaves an installed plugin alone. Without `claude` on your PATH it skips the
+plugin; install it in Claude Code instead:
 
 ```
 /plugin marketplace add matiinchauspe/tenaza
 /plugin install tenaza@tenaza
 ```
 
-`tenaza init` writes a starter Policy to `~/.tenaza/config/policy.toml` and sets up the
-statusline. It never overwrites a Policy or a statusline you already have.
+The Glance docks only in fullscreen, so run `/tui fullscreen` in Claude Code to see it.
 
 ### Already have a statusline?
 
@@ -200,7 +202,7 @@ a file and run later.
 
 | Command | What it does |
 | --- | --- |
-| `tenaza init` | Set up the Policy and the statusline |
+| `tenaza init` | Set up the Policy, the statusline and the Claude Code plugin |
 | `tenaza status` | Show sessions and the Inbox |
 | `tenaza ui` | Start the Daemon in the foreground |
 | `tenaza open` | Open the board (what `/tenaza` runs) |

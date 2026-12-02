@@ -1,5 +1,6 @@
 ---
-description: Open Tenaza's Live surface (the Daemon's board) — or print how to start it.
+description: Open Tenaza's Live surface (the Daemon's board) — or print how to start it. `/tenaza glance` opens the Glance instead.
+argument-hint: "[glance]"
 allowed-tools: Bash(tenaza:*)
 ---
 

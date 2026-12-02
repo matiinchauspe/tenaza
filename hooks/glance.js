@@ -1,0 +1,108 @@
+// Plain JS, not TSX: the repo's typecheck has no `claude-code` types to check a mod against.
+import {
+  daemonPortFile,
+  daemonPortFrom,
+  glance,
+  isGlanceCommand,
+  readBoardFrame,
+  splitSseFrames,
+  tenazaHomeFrom,
+} from '../src/glance.ts'
+
+const PANE = 'tenaza-glance'
+const RECONNECT_MS = 3000
+// Stalls and lapsed holds are judged against the clock, so the view ages even when no frame arrives.
+const TICK_MS = 5000
+
+const GLYPH = { asks: '⚑', stalled: '⚠', waiting: '◐', working: '●' }
+const COLOR = { asks: 'red', stalled: 'yellow', waiting: 'cyan', working: 'green' }
+const WORD = { asks: 'pide', stalled: 'trabada', waiting: 'te espera', working: 'corriendo' }
+
+let board
+let feed = 'connecting'
+let feeding = false
+
+export function register(on) {
+  on('command.run', async ($, e, next) => {
+    if (!isGlanceCommand(e)) return next(e)
+    void holdFeed($)
+    await $.ui.open({ id: PANE, title: 'Tenaza', focus: true, closeOnEscape: true })
+    return {}
+  })
+
+  on('ui.render', { component: 'Pane', requestId: PANE }, async ($, e) => {
+    // A reload starts the module over while the pane stays open.
+    void holdFeed($)
+    const ui = $.ui.resolve(e)
+    return ui.Box({ flexDirection: 'column', children: body(ui) })
+  })
+}
+
+async function holdFeed($) {
+  if (feeding) return
+  feeding = true
+  $.clock.every(TICK_MS, () => {
+    if (board) $.ui.invalidate('ui.render')
+  })
+  const env = { TENAZA_HOME: await $.env.get('TENAZA_HOME'), HOME: await $.env.get('HOME') }
+  const home = tenazaHomeFrom(env)
+  for (;;) {
+    const port = daemonPortFrom(env, await $.fs.read(daemonPortFile(home)).catch(() => undefined))
+    if (port !== undefined) await follow($, port)
+    board = undefined
+    feed = 'down'
+    $.ui.invalidate('ui.render')
+    await new Promise((resolve) => $.clock.after(RECONNECT_MS, resolve))
+  }
+}
+
+// `$.http.fetch` buffers the whole body, and `/events` never ends, so a child curl holds the stream.
+async function follow($, port) {
+  let rest = ''
+  try {
+    for await (const chunk of $.process.spawn({ argv: ['curl', '-sN', `http://127.0.0.1:${port}/events`] })) {
+      if (chunk.stream !== 'stdout') continue
+      const split = splitSseFrames(rest + chunk.text)
+      rest = split.rest
+      for (const data of split.data) {
+        const frame = readBoardFrame(data)
+        if (frame) {
+          board = frame
+          feed = 'live'
+        }
+      }
+      $.ui.invalidate('ui.render')
+    }
+  } catch {
+    // Thrown when curl is missing or fails to spawn.
+  }
+}
+
+function body(ui) {
+  if (!board) {
+    const note = feed === 'down' ? 'El Daemon no está corriendo — reintento en 3 s.' : 'Conectando con el Daemon…'
+    return [txt(ui, note, { dimColor: true }), blank(ui), txt(ui, 'esc cierra', { dimColor: true })]
+  }
+  const view = glance(board, new Date())
+  const width = Math.min(22, Math.max(8, ...view.lines.map((line) => line.project.length)))
+  const rows = view.lines.map((line) =>
+    txt(ui, `${clip(line.project, width).padEnd(width)}  ${line.states.map((s) => GLYPH[s]).join('').padEnd(4)}  ${WORD[line.top]}`, {
+      color: COLOR[line.top],
+    }),
+  )
+  if (rows.length === 0) rows.push(txt(ui, 'Ninguna sesión viva.', { dimColor: true }))
+  return [...rows, blank(ui), inboxRow(ui, view.inbox), blank(ui), txt(ui, '⚑ pide  ⚠ trabada  ◐ espera  ● corre  ·  esc cierra', { dimColor: true })]
+}
+
+function inboxRow(ui, { asks, pending }) {
+  if (asks === 0 && pending === 0) return txt(ui, 'Bandeja vacía', { dimColor: true })
+  const parts = []
+  if (asks > 0) parts.push(txt(ui, `⚑ ${asks} ${asks === 1 ? 'pide' : 'piden'}`, { color: 'red' }))
+  if (asks > 0 && pending > 0) parts.push(txt(ui, '  ·  ', { dimColor: true }))
+  if (pending > 0) parts.push(txt(ui, `✉ ${pending} en la bandeja`, { color: 'yellow' }))
+  return ui.Box({ flexDirection: 'row', children: parts })
+}
+
+const txt = (ui, text, props = {}) => ui.Text({ ...props, children: [text] })
+const blank = (ui) => ui.Text({ children: [' '] })
+const clip = (s, n) => (s.length > n ? `${s.slice(0, n - 1)}…` : s)

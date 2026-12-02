@@ -9,5 +9,6 @@
   "homepage": "https://github.com/matiinchauspe/tenaza",
   "repository": "https://github.com/matiinchauspe/tenaza",
   "license": "MIT",
-  "keywords": ["observability", "policy", "hooks", "agents"]
+  "keywords": ["observability", "policy", "hooks", "agents"],
+  "network": { "hosts": ["127.0.0.1"] }
 }

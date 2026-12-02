@@ -42,8 +42,8 @@ It never starts work and never runs a command on its own.
   MCP tool calls can be matched too.
 - **Fail-safe.** A broken Tenaza never blocks anything new, and it tells you something is wrong.
 - **Short ids.** Inbox items use short hashes like `dce9`.
-- **Quick access.** `/tenaza` opens the board from any session, and the statusline shows when the
-  Daemon is up.
+- **Quick access.** `/tenaza` opens the board from any session, `/tenaza glance` opens the Glance,
+  and the statusline shows when the Daemon is up.
 
 See [CHANGELOG.md](CHANGELOG.md) for the full list.
 

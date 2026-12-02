@@ -1,15 +1,13 @@
 import { describe, expect, test } from "bun:test";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
+import pluginManifest from "../.claude-plugin/plugin.json";
 import hooksConfig from "../hooks/hooks.json";
 
 /**
- * `hooks.json` itself (ADR 0007, decision 01; decision 07's generic `mcp`
- * Rule), the acceptance criterion's own named seam: the shape Claude Code
- * reads, and — since the missing-binary guard lives entirely in a shell
- * string, not in any `src/` module — a REAL subprocess run of that exact
- * string with a `PATH` that has no `tenaza` on it.
+ * The missing-binary guard lives only in a shell string, so it is tested by
+ * running that string with no `tenaza` on `PATH`.
  */
 
 type HookEntry = { matcher?: string; hooks: { type: string; command: string; args?: string[]; timeout?: number }[] };
@@ -37,7 +35,7 @@ describe("hooks.json shape", () => {
     const command = entry?.hooks[0]?.command ?? "";
     expect(command).toContain("command -v tenaza");
     expect(command).toContain("exec tenaza hook claude");
-    expect(entry?.hooks[0]?.args).toBeUndefined(); // shell-form: no argv array alongside it
+    expect(entry?.hooks[0]?.args).toBeUndefined();
   });
 
   test("every other event keeps no matcher at all", () => {
@@ -128,11 +126,8 @@ describe("the missing-binary guard, run for real with a PATH that lacks tenaza",
 });
 
 /**
- * announce-declaration/01, AC6: SessionStart and SubagentStart carry the
- * announce declaration, so with the binary missing they must stay SILENT —
- * no declaration, no warning, exit 0 — rather than an exec-form spawn
- * failure Claude Code shows as a `hook error` on every session and subagent.
- * PreToolUse's own guard already warns once; these two add nothing to it.
+ * A spawn failure here would show as a `hook error` on every session and
+ * subagent, and PreToolUse already warns once, so these two stay silent.
  */
 describe("the declaring events' missing-binary guard", () => {
   async function runGuard(event: string, pathDir: string) {
@@ -182,4 +177,21 @@ describe("the declaring events' missing-binary guard", () => {
       }
     });
   }
+});
+
+describe("the Glance mod's wiring", () => {
+  test("hooks.json loads the mod beside the command hooks", () => {
+    expect((hooksConfig as { modules?: string[] }).modules).toEqual(["./glance.js"]);
+    expect(existsSync(path.join(import.meta.dir, "..", "hooks", "glance.js"))).toBe(true);
+  });
+
+  test("the plugin declares network access to 127.0.0.1, where the Daemon listens", () => {
+    expect((pluginManifest as { network?: { hosts: string[] } }).network).toEqual({ hosts: ["127.0.0.1"] });
+  });
+
+  test("the mod never names the Daemon's token", () => {
+    for (const file of ["hooks/glance.js", "src/glance.ts"]) {
+      expect(readFileSync(path.join(import.meta.dir, "..", file), "utf8")).not.toMatch(/token/i);
+    }
+  });
 });

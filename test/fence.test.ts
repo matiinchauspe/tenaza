@@ -2,10 +2,13 @@ import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
+import { liveAnsweredEvent } from "../src/contract/event";
+import { writeAlive } from "../src/daemonlink";
 import { decideAction } from "../src/decide";
-import { matchesBuiltInFence } from "../src/fence";
+import { matchesBuiltInFence, runsTenazaFocus } from "../src/fence";
+import { inboxIdentityHash } from "../src/identity";
 import { deriveInbox } from "../src/inbox";
-import { readSessionEvents } from "../src/log";
+import { appendHumanEvent, readSessionEvents } from "../src/log";
 import { DEFAULT_DAEMON_PORT } from "../src/paths";
 import { runCli } from "./support/cli";
 
@@ -130,9 +133,8 @@ describe("the built-in fence through decideAction (ticket 09) — ALWAYS on, ind
   let home: string;
 
   beforeEach(() => {
+    // No policy.toml: the fence must fire with zero configured Rules.
     home = mkdtempSync(path.join(tmpdir(), "tenaza-fence-"));
-    // Deliberately NO policy.toml at all — proves the fence is not a
-    // policy.toml Rule and fires even with zero configured Rules.
   });
 
   afterEach(() => {
@@ -276,5 +278,100 @@ describe("the built-in fence at the hook seam (ticket 09's own AC)", () => {
 
     expect(result.exitCode).toBe(0);
     expect(result.stdout.trim()).toBe("");
+  });
+});
+
+describe("runsTenazaFocus — the verb, matched on the parsed command", () => {
+  test.each([
+    ["the bare verb", "tenaza focus sess-1"],
+    ["a path to the binary", "/usr/local/bin/tenaza focus sess-1"],
+    ["a relative path to the binary", "./dist/tenaza focus sess-1"],
+    ["an && chain", "cd /tmp && tenaza focus sess-1"],
+    ["a subshell", "(tenaza focus sess-1)"],
+    ["a command substitution", "echo $(tenaza focus sess-1)"],
+    ["a bash -c string", 'bash -lc "tenaza focus sess-1"'],
+    ["a leading variable assignment", "TENAZA_HOME=/tmp/x tenaza focus sess-1"],
+    ["a line that fails to parse falls back to the text", 'tenaza focus sess-1 "unterminated'],
+  ])("matches %s", async (_label, command) => {
+    expect(await runsTenazaFocus(shell(command))).toBe(true);
+  });
+
+  test.each([
+    ["an echo of it, quoted", 'echo "tenaza focus sess-1"'],
+    ["an echo of it, unquoted", "echo tenaza focus sess-1"],
+    ["a commit message", 'git commit -m "feat: tenaza focus takes the human to a session"'],
+    ["a search for it", 'rg -n "tenaza focus" src/'],
+    ["a heredoc body", "cat <<'EOF'\ntenaza focus sess-1\nEOF"],
+    ["another tenaza verb", "tenaza status"],
+    ["focus as a later argument", "tenaza label focus=deep"],
+    ["a binary that only ends in tenaza", "mytenaza focus sess-1"],
+  ])("does not match %s", async (_label, command) => {
+    expect(await runsTenazaFocus(shell(command))).toBe(false);
+  });
+
+  test("an mcp Action never matches", async () => {
+    expect(await runsTenazaFocus({ kind: "mcp", tool: "mcp__x__focus", args: { cmd: "tenaza focus a" } })).toBe(
+      false,
+    );
+  });
+});
+
+describe("tenaza focus through decideAction — held for the human like the write routes", () => {
+  let home: string;
+
+  beforeEach(() => {
+    home = mkdtempSync(path.join(tmpdir(), "tenaza-fence-focus-"));
+  });
+
+  afterEach(() => {
+    rmSync(home, { recursive: true, force: true });
+  });
+
+  test("no Daemon up: denied at once and lands in the Inbox", async () => {
+    const result = await decideAction(home, "sess-1", shell("tenaza focus sess-2"));
+
+    expect(result.decision).toBe("deny");
+    expect(deriveInbox(home)).toHaveLength(1);
+    expect(readSessionEvents("sess-1", home)[0]).toMatchObject({
+      type: "action.decided",
+      data: { decision: "deny" },
+    });
+  });
+
+  test("Daemon up: held for the human, then answered", async () => {
+    writeAlive(home);
+    const decision = decideAction(home, "sess-1", shell("cd /tmp && /usr/local/bin/tenaza focus sess-2"));
+    await Bun.sleep(60);
+    appendHumanEvent(home, liveAnsweredEvent("sess-1", inboxIdentityHash("sess-1", 1), "reject"));
+
+    const result = await decision;
+    expect(result.decision).toBe("deny");
+    expect(readSessionEvents("sess-1", home)[0]).toMatchObject({
+      type: "action.decided",
+      data: { decision: "held" },
+    });
+  });
+
+  test("text that only mentions it is never logged", async () => {
+    for (const command of ['echo "tenaza focus sess-2"', 'git commit -m "tenaza focus sess-2"', "tenaza status"]) {
+      const result = await decideAction(home, "sess-1", shell(command));
+      expect(result.logged).toBe(false);
+    }
+    expect(deriveInbox(home)).toHaveLength(0);
+  });
+
+  test("tenaza hook claude denies an agent's Bash call running tenaza focus", async () => {
+    const result = await runCli(["hook", "claude"], {
+      home,
+      stdin: JSON.stringify({
+        session_id: "sess-1",
+        hook_event_name: "PreToolUse",
+        tool_name: "Bash",
+        tool_input: { command: "tenaza focus sess-2" },
+      }),
+    });
+
+    expect(result.exitCode).toBe(0);
+    expect(JSON.parse(result.stdout).hookSpecificOutput.permissionDecision).toBe("deny");
   });
 });

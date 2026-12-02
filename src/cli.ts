@@ -1,5 +1,6 @@
 #!/usr/bin/env bun
 import { runClaudeHookSafely } from "./adapters/claude";
+import { claudeRunner, GLANCE_HINT, installClaudePlugin, pluginStepMessage } from "./adapters/claudeplugin";
 import { handleFakeHook } from "./adapters/fake";
 import { buildDaemonUrl, isHeartbeatFresh, readAlive, readDaemonPort, readDaemonToken } from "./daemonlink";
 import { openBrowser, runUi } from "./daemon";
@@ -257,14 +258,10 @@ async function runRun(idArg: string | undefined): Promise<number> {
   }
 }
 
-/**
- * `tenaza init`: prepare a machine. Prints exactly what it did (or
- * deliberately didn't) to each of the two files it touches — the Policy
- * and Claude Code's own settings — so a human re-running it is never left
- * guessing why nothing changed.
- */
+/** Prints what each step did or left alone, so a re-run never leaves the human guessing. */
 function runInitCommand(): number {
-  const result = runInit();
+  const home = tenazaHome();
+  const result = runInit(home, claudeSettingsPath(), () => installClaudePlugin(claudeRunner(home)));
 
   process.stdout.write(
     result.policyWritten
@@ -289,6 +286,9 @@ function runInitCommand(): number {
         `  ${result.pasteLine}\n`,
     );
   }
+
+  if (result.plugin) process.stdout.write(pluginStepMessage(result.plugin));
+  process.stdout.write(GLANCE_HINT);
 
   return 0;
 }

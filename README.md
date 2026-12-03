@@ -257,10 +257,11 @@ CI runs the same tests and typecheck on every pull request. Design decisions liv
    PR, merge it.
 2. Tag the merge commit and push the tag:
    `git tag -a v<version> -m v<version> <merge-sha> && git push origin v<version>`.
-3. Wait for the tag's `Release` run to go green: it publishes the binaries, then opens
-   `chore/formula-<version>`, pointing `Formula/tenaza.rb` at them. Merging that PR is a
-   human's step. If the formula job fails, run `packaging/homebrew/update-formula.sh
-   <version>` and open the PR by hand. If a build fails, fix it on main and release the
+3. Wait for the tag's `Release` run to go green: it publishes the binaries, then opens and
+   merges `chore/formula-<version>`, pointing `Formula/tenaza.rb` at them. `brew upgrade
+   tenaza` sees the release only once that PR is on main. If the run warns that the merge was
+   refused, merge the PR by hand; if the formula job fails, run
+   `packaging/homebrew/update-formula.sh <version>` and open the PR by hand. If a build fails, fix it on main and release the
    next patch version — a pushed tag is never reused.
 
 The formula PR needs one repo setting: Settings → Actions → General → Workflow permissions →

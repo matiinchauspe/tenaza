@@ -1,4 +1,5 @@
 import path from "node:path";
+import { readDaemonToken } from "../../src/daemonlink";
 
 const CLI_ENTRY = path.join(import.meta.dir, "..", "..", "src", "cli.ts");
 
@@ -8,41 +9,25 @@ export interface DaemonHandle {
   token: string;
   home: string;
   url: string;
+  startupOutput: string;
   /** Kill the process and wait for it to actually exit (bounded — never hangs the suite). */
   stop(): Promise<void>;
 }
 
-/**
- * The line `runUi` prints to stdout once it is actually listening
- * (`src/daemon.ts`'s own `print` call) — the one fact a test needs to drive
- * the rest of the black-box seam (its real, OS-assigned port when spawned
- * with `--port 0`, and the launch token). The URL it opens is
- * `/auth?token=`, not `/?token=` (ticket 08 fix, `buildDaemonUrl`) — `/auth`
- * is the route that validates the token and sets the cookie server-side.
- */
-const STARTUP_LINE = /tenaza: serving on http:\/\/127\.0\.0\.1:(\d+)\/auth\?token=([0-9a-f]+)/;
+const STARTUP_LINE = /tenaza: serving on http:\/\/127\.0\.0\.1:(\d+)\/\n/;
 
 async function readStartupLine(
   stdout: ReadableStream<Uint8Array>,
   timeoutMs: number,
-): Promise<{ port: number; token: string }> {
+): Promise<{ port: number; output: string }> {
   const reader = stdout.getReader();
   const decoder = new TextDecoder();
   let buffer = "";
 
   /**
-   * Keep reading (and discarding) stdout once the startup line is found.
-   * REQUIRED, not cosmetic: the child process's stdout pipe has a finite OS
-   * buffer, and `tenaza ui` never closes stdout until it's killed — if
-   * nobody keeps draining it, the buffer fills and the child blocks on its
-   * next write, which would hang teardown. A closure over `reader` here —
-   * never a standalone function taking it as a parameter — sidesteps a
-   * real type mismatch: Bun's own `ReadableStreamDefaultReader` (what
-   * `getReader()` actually returns at runtime) and `node:stream/web`'s
-   * (what a separately-annotated parameter resolves to under this
-   * project's `@types/node`) are structurally different BYOB-capable
-   * overloads that don't assign to each other, even though both work
-   * identically for the plain, non-BYOB `.read()` this only ever calls.
+   * `tenaza ui` never closes stdout, so an undrained pipe fills its OS buffer and blocks the
+   * child's next write, hanging teardown. A closure, because Bun's reader type and
+   * `node:stream/web`'s, which a typed parameter would resolve to, do not assign to each other.
    */
   const drainForever = async (): Promise<void> => {
     try {
@@ -65,8 +50,7 @@ async function readStartupLine(
         buffer += decoder.decode(value, { stream: true });
         const match = buffer.match(STARTUP_LINE);
         if (match) {
-          const [, portText, token] = match;
-          return { port: Number(portText), token: token! };
+          return { port: Number(match[1]), output: buffer };
         }
       }
     })(),
@@ -97,13 +81,16 @@ export async function spawnDaemon(
   });
 
   try {
-    const { port, token } = await readStartupLine(proc.stdout, options.timeoutMs ?? 5000);
+    const { port, output } = await readStartupLine(proc.stdout, options.timeoutMs ?? 5000);
+    const token = readDaemonToken(options.home);
+    if (!token) throw new Error("the Daemon printed its startup line but left no token file");
     return {
       proc,
       port,
       token,
       home: options.home,
       url: `http://127.0.0.1:${port}/auth?token=${token}`,
+      startupOutput: output,
       async stop() {
         await stopDaemon(proc);
       },

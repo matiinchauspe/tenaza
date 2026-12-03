@@ -1355,6 +1355,21 @@ describe("tenaza focus (black box, temporary TENAZA_HOME)", () => {
     }
   });
 
+  test("a Session with no terminal to switch to prints one line naming it and exits non-zero", async () => {
+    appendEvent(home, sessionStartedEvent("sess-bare", { runtime: "claude", cwd: home, capabilities: ["observe", "block"] }));
+    const daemon = await spawnDaemon(["--port", "0", "--no-open"], { home });
+    try {
+      const result = await runCli(["focus", "sess-bare"], { home });
+
+      expect(result.exitCode).toBe(1);
+      expect(result.stderr.trimEnd().split("\n")).toHaveLength(1);
+      expect(result.stderr).toContain("sess-bare");
+      expect(readFocusRecorder(home)).toEqual([]);
+    } finally {
+      await daemon.stop();
+    }
+  });
+
   test("a stale heartbeat prints how to start the Daemon and calls nothing, even with one listening", async () => {
     const daemon = await spawnDaemon(["--port", "0", "--no-open"], {
       home,

@@ -346,7 +346,15 @@ async function runFocus(sessionId: string | undefined): Promise<number> {
     return 1;
   }
 
-  if (res.ok) return 0;
+  if (res.ok) {
+    // The Daemon answers ok even when it had no terminal to switch to.
+    const body = (await res.json().catch(() => undefined)) as { level?: unknown } | undefined;
+    if (body?.level === "unknown") {
+      process.stderr.write(`tenaza: cannot reach the terminal of Session ${sessionId}\n`);
+      return 1;
+    }
+    return 0;
+  }
   if (res.status === 404) {
     process.stderr.write(`tenaza: unknown Session ${sessionId}\n`);
     return 1;

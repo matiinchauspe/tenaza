@@ -42,8 +42,8 @@ It never starts work and never runs a command on its own.
   MCP tool calls can be matched too.
 - **Fail-safe.** A broken Tenaza never blocks anything new, and it tells you something is wrong.
 - **Short ids.** Inbox items use short hashes like `dce9`.
-- **Quick access.** `/tenaza` opens the board from any session, and the statusline shows when the
-  Daemon is up.
+- **Quick access.** `/tenaza` opens the board from any session, `/tenaza glance` opens the Glance
+  (Enter takes you to a project's most urgent session, `o` opens the board), and the statusline shows when the Daemon is up.
 
 See [CHANGELOG.md](CHANGELOG.md) for the full list.
 
@@ -70,15 +70,17 @@ full name is how you tell it you trust this one. A plain `brew install tenaza` f
 "Refusing to load formula … from untrusted tap". If you see that error, run
 `brew trust --formula matiinchauspe/tenaza/tenaza`.
 
-Then, in Claude Code:
+`tenaza init` writes a starter Policy to `~/.tenaza/config/policy.toml`, sets up the
+statusline, and installs Tenaza's Claude Code plugin. It never overwrites a Policy or a statusline
+you already have, and leaves an installed plugin alone. Without `claude` on your PATH it skips the
+plugin; install it in Claude Code instead:
 
 ```
 /plugin marketplace add matiinchauspe/tenaza
 /plugin install tenaza@tenaza
 ```
 
-`tenaza init` writes a starter Policy to `~/.tenaza/config/policy.toml` and sets up the
-statusline. It never overwrites a Policy or a statusline you already have.
+The Glance docks only in fullscreen, so run `/tui fullscreen` in Claude Code to see it.
 
 ### Already have a statusline?
 
@@ -200,10 +202,11 @@ a file and run later.
 
 | Command | What it does |
 | --- | --- |
-| `tenaza init` | Set up the Policy and the statusline |
+| `tenaza init` | Set up the Policy, the statusline and the Claude Code plugin |
 | `tenaza status` | Show sessions and the Inbox |
 | `tenaza ui` | Start the Daemon in the foreground |
 | `tenaza open` | Open the board (what `/tenaza` runs) |
+| `tenaza focus <session-id>` | Bring forward the terminal where that session runs |
 | `tenaza run / done / dismiss <id>` | Resolve an Inbox item |
 | `tenaza label key=value …` | Label the current session, e.g. `ticket=API-42`. Run it as its own command, with single-word values. Every Claude Code session Tenaza observes is told how in its context |
 

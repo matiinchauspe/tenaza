@@ -5,14 +5,16 @@ import path from "node:path";
 import { sessionStartedEvent } from "../src/contract/event";
 import { readOpenRecorder } from "../src/daemon";
 import { writeAlive, writeDaemonToken } from "../src/daemonlink";
+import { readFocusRecorder } from "../src/focus";
 import { MIN_SHORT_HASH_LENGTH, inboxIdentityHash } from "../src/identity";
 import { shortIdIndex } from "../src/inbox";
 import { STATUSLINE_PASTE_LINE, STATUSLINE_SCRIPT_SNIPPET } from "../src/init";
 import { appendEvent } from "../src/log";
 import { readNotificationRecorder } from "../src/notify";
-import { policyPath } from "../src/paths";
+import { daemonPortPath, policyPath } from "../src/paths";
 import { TENAZA_VERSION } from "../src/version";
 import { runCli } from "./support/cli";
+import { spawnDaemon } from "./support/daemon";
 
 /** An item's FULL identity hash (decision 03, ADR 0005, ticket 06) — safe to pass directly to `run`/`done`/`dismiss`, since the full hash is always a unique "prefix" of itself. */
 function idFor(session: string, line = 1): string {
@@ -1295,6 +1297,18 @@ describe("tenaza open (black box, temporary TENAZA_HOME)", () => {
     expect(readOpenRecorder(home)).toEqual(["http://127.0.0.1:4747/auth?token=tok-abc123"]);
   });
 
+  test("opens the port the Daemon recorded, so a second home never opens the default one's Daemon", async () => {
+    writeAlive(home);
+    writeDaemonToken(home, "tok-abc123");
+    mkdirSync(path.dirname(daemonPortPath(home)), { recursive: true });
+    writeFileSync(daemonPortPath(home), "4793\n");
+
+    const result = await runCli(["open"], { home, env: { TENAZA_OPEN_RECORDER: "1" } });
+
+    expect(result.exitCode).toBe(0);
+    expect(readOpenRecorder(home)).toEqual(["http://127.0.0.1:4793/auth?token=tok-abc123"]);
+  });
+
   test("a fresh heartbeat with no token file yet opens the plain page rather than throwing", async () => {
     writeAlive(home);
 
@@ -1302,5 +1316,121 @@ describe("tenaza open (black box, temporary TENAZA_HOME)", () => {
 
     expect(result.exitCode).toBe(0);
     expect(readOpenRecorder(home)).toEqual(["http://127.0.0.1:4747/"]);
+  });
+});
+
+describe("tenaza focus (black box, temporary TENAZA_HOME)", () => {
+  let home: string;
+
+  beforeEach(() => {
+    home = mkdtempSync(path.join(tmpdir(), "tenaza-focus-cli-"));
+    appendEvent(
+      home,
+      sessionStartedEvent("sess-1", {
+        runtime: "claude",
+        cwd: home,
+        capabilities: ["observe", "block"],
+        terminal: { termProgram: "Apple_Terminal", tty: "/dev/ttys003" },
+      }),
+    );
+  });
+
+  afterEach(() => {
+    rmSync(home, { recursive: true, force: true });
+  });
+
+  test("a live Daemon focuses the Session's terminal and exits 0, never printing the token", async () => {
+    const daemon = await spawnDaemon(["--port", "0", "--no-open"], { home });
+    try {
+      const result = await runCli(["focus", "sess-1"], { home });
+
+      expect(result.exitCode).toBe(0);
+      const steps = readFocusRecorder(home);
+      expect(steps).toHaveLength(1);
+      expect((steps[0] as { kind: "osascript"; script: string }).script).toContain('tty of t is "/dev/ttys003"');
+      expect(result.stdout).not.toContain(daemon.token);
+      expect(result.stderr).not.toContain(daemon.token);
+    } finally {
+      await daemon.stop();
+    }
+  });
+
+  test("a Session with no terminal to switch to prints one line naming it and exits non-zero", async () => {
+    appendEvent(home, sessionStartedEvent("sess-bare", { runtime: "claude", cwd: home, capabilities: ["observe", "block"] }));
+    const daemon = await spawnDaemon(["--port", "0", "--no-open"], { home });
+    try {
+      const result = await runCli(["focus", "sess-bare"], { home });
+
+      expect(result.exitCode).toBe(1);
+      expect(result.stderr.trimEnd().split("\n")).toHaveLength(1);
+      expect(result.stderr).toContain("sess-bare");
+      expect(readFocusRecorder(home)).toEqual([]);
+    } finally {
+      await daemon.stop();
+    }
+  });
+
+  test("a stale heartbeat prints how to start the Daemon and calls nothing, even with one listening", async () => {
+    const daemon = await spawnDaemon(["--port", "0", "--no-open"], {
+      home,
+      env: { TENAZA_HEARTBEAT_MS: "600000" },
+    });
+    try {
+      writeAlive(home, new Date(Date.now() - 60_000));
+
+      const result = await runCli(["focus", "sess-1"], { home });
+
+      expect(result.exitCode).toBe(1);
+      expect(result.stderr).toContain("brew services start tenaza");
+      expect(result.stderr).toContain("tenaza ui");
+      expect(readFocusRecorder(home)).toEqual([]);
+    } finally {
+      await daemon.stop();
+    }
+  });
+
+  test("no heartbeat at all prints how to start the Daemon", async () => {
+    const result = await runCli(["focus", "sess-1"], { home });
+
+    expect(result.exitCode).toBe(1);
+    expect(result.stderr).toContain("brew services start tenaza");
+    expect(readFocusRecorder(home)).toEqual([]);
+  });
+
+  test("an unknown Session id prints one line naming it and exits non-zero", async () => {
+    const daemon = await spawnDaemon(["--port", "0", "--no-open"], { home });
+    try {
+      const result = await runCli(["focus", "no-such-session"], { home });
+
+      expect(result.exitCode).toBe(1);
+      expect(result.stderr.trimEnd().split("\n")).toHaveLength(1);
+      expect(result.stderr).toContain("no-such-session");
+      expect(result.stderr).not.toContain("unknown command");
+      expect(readFocusRecorder(home)).toEqual([]);
+    } finally {
+      await daemon.stop();
+    }
+  });
+
+  test("reads the heartbeat and token from TENAZA_HOME, not from another home's Daemon", async () => {
+    const daemon = await spawnDaemon(["--port", "0", "--no-open"], { home });
+    const elsewhere = mkdtempSync(path.join(tmpdir(), "tenaza-focus-cli-other-"));
+    try {
+      const result = await runCli(["focus", "sess-1"], { home: elsewhere });
+
+      expect(result.exitCode).toBe(1);
+      expect(result.stderr).toContain("brew services start tenaza");
+      expect(readFocusRecorder(home)).toEqual([]);
+    } finally {
+      await daemon.stop();
+      rmSync(elsewhere, { recursive: true, force: true });
+    }
+  });
+
+  test("no Session id is a usage error", async () => {
+    const result = await runCli(["focus"], { home });
+
+    expect(result.exitCode).toBe(1);
+    expect(result.stderr).toContain("tenaza focus <session-id>");
   });
 });

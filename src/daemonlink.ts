@@ -1,7 +1,7 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync, chmodSync } from "node:fs";
 import { randomBytes } from "node:crypto";
 import path from "node:path";
-import { daemonAlivePath, daemonTokenPath, tenazaHome } from "./paths";
+import { DEFAULT_DAEMON_PORT, daemonAlivePath, daemonPortPath, daemonTokenPath, tenazaHome } from "./paths";
 
 /**
  * The light surface a hook needs to reach the Daemon without paying for
@@ -101,6 +101,24 @@ export function readDaemonToken(home: string = tenazaHome()): string | undefined
     return token.length > 0 ? token : undefined;
   } catch {
     return undefined;
+  }
+}
+
+export function writeDaemonPort(home: string, port: number): void {
+  const file = daemonPortPath(home);
+  mkdirSync(path.dirname(file), { recursive: true });
+  writeFileSync(file, String(port), "utf8");
+}
+
+/** A Daemon from before the port file existed wrote none, and it always served on the default port. */
+export function readDaemonPort(home: string = tenazaHome()): number {
+  const file = daemonPortPath(home);
+  if (!existsSync(file)) return DEFAULT_DAEMON_PORT;
+  try {
+    const port = Number(readFileSync(file, "utf8").trim());
+    return Number.isInteger(port) && port > 0 ? port : DEFAULT_DAEMON_PORT;
+  } catch {
+    return DEFAULT_DAEMON_PORT;
   }
 }
 

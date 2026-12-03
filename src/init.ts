@@ -1,69 +1,40 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { claudeSettingsPath, policyPath, tenazaHome } from "./paths";
-// Bun's text loader embeds this file's content (not a path) into the
-// compiled binary (`bun build --compile`) the same way it does for `bun
-// run`/`bun test` — so `tenaza init`, run from a Homebrew-installed binary
-// with no sibling `policy.example.toml` on disk, still has it.
+// The text loader embeds the file's content, so a Homebrew binary with no
+// `policy.example.toml` beside it still has it.
 import policyExampleToml from "../policy.example.toml" with { type: "text" };
 
 /**
- * The exact command written into `statusLine` itself, when `init` does
- * touch the settings file (below) — Tenaza's is then the only thing ever
- * reading stdin there, fed straight from Claude Code with nothing
- * upstream draining it first. Guarded, never a bare `tenaza statusline`:
- * a bare one written straight into `statusLine` would dangle and error
- * once `tenaza` is uninstalled, where this guarded form fails closed
- * instead — `command -v tenaza` comes back empty, the statusline prints
- * nothing, and Claude Code keeps working.
+ * Written as the whole `statusLine` command. Guarded so that once `tenaza` is
+ * uninstalled the statusline prints nothing instead of erroring.
  */
 export const STATUSLINE_PASTE_LINE = "command -v tenaza >/dev/null && tenaza statusline";
 
 /**
- * Pasted into the user's own script when `init` will not touch their
- * settings at all — a different string from `STATUSLINE_PASTE_LINE`
- * above, deliberately: that script's own first line is almost always
- * `input=$(cat)` (the standard Claude Code statusline shape), so by the
- * time it reaches an appended `tenaza statusline`, stdin is already
- * drained and there is nothing left for it to read. Re-piping `$input` is
- * what a script in this shape needs; `STATUSLINE_PASTE_LINE`'s bare form
- * would silently read nothing here.
- *
- * It also prints Tenaza on its own output line (`printf '\n%s'`): a
- * script typically ends with `printf '%s' "$parts"` and no newline, so a
- * bare pasted command would land on the end of that line — the first
- * thing Claude Code cuts, since it truncates an overflowing line from the
- * right.
+ * Pasted at the end of the user's own statusline script, which has usually
+ * drained stdin with `input=$(cat)`: so it re-pipes `$input`, and prints on its
+ * own line because Claude Code truncates an overflowing line from the right.
  */
 export const STATUSLINE_SCRIPT_SNIPPET = `command -v tenaza >/dev/null && printf '\\n%s' "$(echo "$input" | tenaza statusline)"`;
 
-/**
- * A plugin cannot set Claude Code's main `statusLine` (only `agent` and
- * `subagentStatusLine` take effect from a plugin's own settings) — so
- * `tenaza init` edits the user's own settings file directly, once, the
- * first time it finds no `statusLine` there at all. Always the guarded
- * command (`STATUSLINE_PASTE_LINE`), never a bare `tenaza statusline`.
- */
+// A plugin cannot set the main `statusLine`, so init edits the user's settings.
 const STATUSLINE_VALUE = { type: "command", command: STATUSLINE_PASTE_LINE };
 
+export type PluginStep =
+  | { status: "installed" }
+  | { status: "already-installed" }
+  | { status: "updated"; alsoEnabled: boolean }
+  | { status: "enabled" }
+  | { status: "no-claude" }
+  | { status: "failed"; detail: string; byHand?: string };
+
 export interface InitResult {
-  /** `true` only when a fresh policy.toml was written; `false` means an existing one was left alone. */
   policyWritten: boolean;
-  /**
-   * `"set"`: a fresh `statusLine` was written (file created or amended).
-   * `"already-set"`: a `statusLine` already existed — settings file left
-   * byte-identical. `"unreadable"`: the settings file exists but isn't
-   * valid JSON — left untouched rather than risk a destructive rewrite of
-   * a file that can't even be parsed.
-   */
+  /** `"unreadable"`: not valid JSON, so left untouched rather than risk rewriting a file it cannot parse. */
   statusLine: "set" | "already-set" | "unreadable";
-  /**
-   * The line to paste into the user's own script — present whenever
-   * `statusLine !== "set"`. Always `STATUSLINE_SCRIPT_SNIPPET`, never
-   * `STATUSLINE_PASTE_LINE`: this is pasted into a script that already
-   * drained stdin, not written as the sole command settings.json runs.
-   */
   pasteLine?: string;
+  plugin?: PluginStep;
 }
 
 function writePolicyIfAbsent(home: string): boolean {
@@ -91,12 +62,6 @@ function writeSettingsWithStatusLine(settingsPath: string, settings: Record<stri
   writeFileSync(settingsPath, `${JSON.stringify(next, null, 2)}\n`);
 }
 
-/**
- * Wire the statusline into Claude Code's own settings. Never touches the
- * file when a `statusLine` already exists — it simply isn't opened for
- * writing in that branch — and never guesses at a destructive rewrite of
- * a file it can't parse.
- */
 function wireStatusline(settingsPath: string): Pick<InitResult, "statusLine" | "pasteLine"> {
   if (!existsSync(settingsPath)) {
     writeSettingsWithStatusLine(settingsPath, {});
@@ -118,16 +83,13 @@ function wireStatusline(settingsPath: string): Pick<InitResult, "statusLine" | "
   return { statusLine: "set" };
 }
 
-/**
- * `tenaza init`: prepare a machine. Idempotent by construction — every
- * step below checks before writing, so running this twice changes
- * nothing the second time.
- */
+/** Idempotent: every step checks before it writes. */
 export function runInit(
   home: string = tenazaHome(),
   settingsPath: string = claudeSettingsPath(),
+  installPlugin?: () => PluginStep,
 ): InitResult {
   const policyWritten = writePolicyIfAbsent(home);
   const { statusLine, pasteLine } = wireStatusline(settingsPath);
-  return { policyWritten, statusLine, pasteLine };
+  return { policyWritten, statusLine, pasteLine, plugin: installPlugin?.() };
 }

@@ -12,6 +12,7 @@ import {
   readAlive,
   readDaemonToken,
   writeAlive,
+  writeDaemonPort,
   writeDaemonToken,
 } from "./daemonlink";
 import { runFocusPlan } from "./focus";
@@ -20,6 +21,7 @@ import { createSessionLogCache, readAllSessionEvents, readAllSessionEventsCached
 import { notifyUnnotifiedInboxItems } from "./notify";
 import {
   daemonAlivePath,
+  daemonPortPath,
   daemonTokenPath,
   DEFAULT_DAEMON_PORT,
   humanLogPath,
@@ -107,10 +109,15 @@ function removeIfExists(file: string): void {
   }
 }
 
-/** Not required for correctness — a crashed Daemon leaves the same files behind, and `probeExistingDaemon` below never trusts their mere presence either way — but it closes the harmless window where a leftover token could still open a URL for a Daemon that already exited cleanly. */
+/**
+ * Not required for correctness: a crashed Daemon leaves these files too, and
+ * `probeExistingDaemon` never trusts them. It stops a leftover token opening
+ * a URL for a Daemon that exited.
+ */
 export function clearDaemonFiles(home: string): void {
   removeIfExists(daemonAlivePath(home));
   removeIfExists(daemonTokenPath(home));
+  removeIfExists(daemonPortPath(home));
 }
 
 // ---------------------------------------------------------------------------
@@ -926,6 +933,7 @@ export async function runUi(options: RunUiOptions = {}): Promise<number> {
 
   const boundPort = server.port ?? port;
   writeDaemonToken(home, ctx.token);
+  writeDaemonPort(home, boundPort);
   writeAlive(home);
   const url = buildDaemonUrl(boundPort, ctx.token);
 

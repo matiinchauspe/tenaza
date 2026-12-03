@@ -41,6 +41,7 @@ import { postLiveAnswer } from "../src/resolve";
 import { appendEvent, appendHumanEvent, createSessionLogCache, readHumanEvents, readSessionEvents } from "../src/log";
 import {
   daemonAlivePath,
+  daemonPortPath,
   daemonTokenPath,
   sessionLogPath,
   sessionTouchedPath,
@@ -473,6 +474,15 @@ describe("tenaza ui — the Daemon (ticket 07)", () => {
     }
   });
 
+  test("the bound port is written beside the token, so a CLI verb reaches a Daemon started on any port", async () => {
+    const daemon = await spawnDaemon(["--port", "0"], { home });
+    try {
+      expect(readFileSync(daemonPortPath(home), "utf8").trim()).toBe(String(daemon.port));
+    } finally {
+      await daemon.stop();
+    }
+  });
+
   test("single instance: a second `tenaza ui` on the same port opens the running one, without minting a new token", async () => {
     const daemon = await spawnDaemon(["--port", "0"], { home });
     try {
@@ -687,6 +697,7 @@ describe("tenaza ui — the Daemon (ticket 07)", () => {
 
     expect(existsSync(daemonAlivePath(home))).toBe(false);
     expect(existsSync(daemonTokenPath(home))).toBe(false);
+    expect(existsSync(daemonPortPath(home))).toBe(false);
 
     let stillUp = true;
     try {

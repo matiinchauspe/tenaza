@@ -3,8 +3,10 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync
 import { tmpdir } from "node:os";
 import path from "node:path";
 import policyExampleToml from "../policy.example.toml" with { type: "text" };
+import { readClaudeRecorder } from "../src/adapters/claudeplugin";
 import { policyPath } from "../src/paths";
-import { runInit, STATUSLINE_PASTE_LINE, STATUSLINE_SCRIPT_SNIPPET } from "../src/init";
+import { type PluginStep, runInit, STATUSLINE_PASTE_LINE, STATUSLINE_SCRIPT_SNIPPET } from "../src/init";
+import { runCli } from "./support/cli";
 
 describe("runInit (ticket 09)", () => {
   let home: string;
@@ -58,11 +60,6 @@ describe("runInit (ticket 09)", () => {
     const result = runInit(home, settingsPath);
 
     expect(result.statusLine).toBe("already-set");
-    // The "already-set"/"unreadable" paths paste INTO an existing script, not
-    // straight into Claude Code's settings.json — that script already drained
-    // stdin (ticket 01, tenaza-v0-3: the common `input=$(cat)` first line), so
-    // the pasted snippet re-feeds `$input` rather than reusing the guarded
-    // bare command settings.json itself gets.
     expect(result.pasteLine).toBe(STATUSLINE_SCRIPT_SNIPPET);
     expect(readFileSync(settingsPath, "utf8")).toBe(existing);
   });
@@ -105,6 +102,118 @@ describe("runInit (ticket 09)", () => {
     expect(readFileSync(settingsPath, "utf8")).toBe(settingsAfterFirst);
     expect(first.policyWritten).toBe(true);
     expect(first.statusLine).toBe("set");
+  });
+});
+
+describe("runInit's plugin step", () => {
+  let home: string;
+  let settingsPath: string;
+
+  beforeEach(() => {
+    home = mkdtempSync(path.join(tmpdir(), "tenaza-init-home-"));
+    settingsPath = path.join(mkdtempSync(path.join(tmpdir(), "tenaza-init-settings-")), "settings.json");
+  });
+
+  afterEach(() => {
+    rmSync(home, { recursive: true, force: true });
+    rmSync(path.dirname(settingsPath), { recursive: true, force: true });
+  });
+
+  test("runs the installer once, after the policy and the statusline, and carries its outcome", () => {
+    let calls = 0;
+    const result = runInit(home, settingsPath, () => {
+      calls++;
+      expect(existsSync(policyPath(home))).toBe(true);
+      expect(existsSync(settingsPath)).toBe(true);
+      return { status: "installed" };
+    });
+
+    expect(calls).toBe(1);
+    expect(result.plugin).toEqual({ status: "installed" });
+  });
+
+  test("an installer that finds no `claude` leaves the other steps done as before", () => {
+    const skipped: PluginStep = { status: "no-claude" };
+    const result = runInit(home, settingsPath, () => skipped);
+
+    expect(result.plugin).toEqual(skipped);
+    expect(result.policyWritten).toBe(true);
+    expect(result.statusLine).toBe("set");
+  });
+
+  test("never writes the `tui` setting", () => {
+    runInit(home, settingsPath, () => ({ status: "installed" }));
+
+    expect(JSON.parse(readFileSync(settingsPath, "utf8"))).not.toHaveProperty("tui");
+  });
+});
+
+describe("tenaza init's plugin step (black box, `claude` recorded, never run)", () => {
+  let home: string;
+  let settingsPath: string;
+  let emptyBin: string;
+
+  beforeEach(() => {
+    home = mkdtempSync(path.join(tmpdir(), "tenaza-init-cli-home-"));
+    settingsPath = path.join(mkdtempSync(path.join(tmpdir(), "tenaza-init-cli-settings-")), "settings.json");
+    emptyBin = mkdtempSync(path.join(tmpdir(), "tenaza-init-empty-bin-"));
+  });
+
+  afterEach(() => {
+    rmSync(home, { recursive: true, force: true });
+    rmSync(path.dirname(settingsPath), { recursive: true, force: true });
+    rmSync(emptyBin, { recursive: true, force: true });
+  });
+
+  test("on a machine without the plugin, installs it, reports it on one line, and prints the fullscreen hint", async () => {
+    const result = await runCli(["init"], { home, env: { TENAZA_CLAUDE_SETTINGS: settingsPath } });
+
+    expect(result.exitCode).toBe(0);
+    expect(readClaudeRecorder(home)).toEqual([
+      ["plugin", "list", "--json"],
+      ["plugin", "marketplace", "list", "--json"],
+      ["plugin", "marketplace", "add", "matiinchauspe/tenaza"],
+      ["plugin", "install", "tenaza@tenaza"],
+    ]);
+    const lines = result.stdout.split("\n");
+    expect(lines.filter((line) => line.startsWith("tenaza: installed "))).toHaveLength(1);
+    expect(result.stdout).toContain("/tui fullscreen");
+    expect(JSON.parse(readFileSync(settingsPath, "utf8"))).not.toHaveProperty("tui");
+  });
+
+  test("over a stale or disabled install, updates and enables it instead of saying it is already installed", async () => {
+    const staged = JSON.stringify([{ id: "tenaza@tenaza", scope: "user", enabled: false, version: "0.3.0" }]);
+    const result = await runCli(["init"], {
+      home,
+      env: { TENAZA_CLAUDE_SETTINGS: settingsPath, TENAZA_CLAUDE_RECORDER: staged },
+    });
+
+    expect(result.exitCode).toBe(0);
+    expect(readClaudeRecorder(home)).toEqual([
+      ["plugin", "list", "--json"],
+      ["plugin", "update", "tenaza@tenaza", "--scope", "user", "--yes"],
+      ["plugin", "enable", "tenaza@tenaza", "--scope", "user"],
+    ]);
+    expect(result.stdout).toContain("tenaza: updated ");
+    expect(result.stdout).not.toContain("already installed");
+  });
+
+  test("without `claude` on PATH, skips the plugin, says how to install it by hand, and still writes the policy and the statusline", async () => {
+    const result = await runCli(["init"], {
+      home,
+      env: { TENAZA_CLAUDE_SETTINGS: settingsPath, TENAZA_CLAUDE_RECORDER: "", PATH: emptyBin },
+    });
+
+    expect(result.exitCode).toBe(0);
+    expect(readClaudeRecorder(home)).toEqual([]);
+    expect(result.stdout).toContain("/plugin marketplace add matiinchauspe/tenaza");
+    expect(result.stdout).toContain("/plugin install tenaza@tenaza");
+    expect(result.stdout).toContain("/tui fullscreen");
+    expect(readFileSync(policyPath(home), "utf8")).toBe(policyExampleToml);
+    expect(JSON.parse(readFileSync(settingsPath, "utf8")).statusLine).toEqual({
+      type: "command",
+      command: STATUSLINE_PASTE_LINE,
+    });
   });
 });
 

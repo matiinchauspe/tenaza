@@ -162,12 +162,12 @@ jobs:
 
       # The release above is already published by the time this runs, so a
       # failure here is purely a fallback case, never a reason to touch the
-      # release itself: this step only opens a PR, it never pushes to main
-      # directly. Branches from origin/main (never the tag's own detached
-      # commit the earlier steps checked out) because that is what the PR
-      # targets. Reuses packaging/homebrew/update-formula.sh rather than
-      # re-implementing its hash-filling logic in YAML.
-      - name: Open the formula PR
+      # release itself: this step goes through a PR, never a direct push to
+      # main, which the ruleset refuses. Branches from origin/main (never the
+      # tag's own detached commit the earlier steps checked out) because that
+      # is what the PR targets. Reuses packaging/homebrew/update-formula.sh
+      # rather than re-implementing its hash-filling logic in YAML.
+      - name: Open and merge the formula PR
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
@@ -198,3 +198,10 @@ jobs:
             --base main \
             --title "chore: point the formula at v${version}" \
             --body "Opened automatically by the release run that published v${version} (run ${GITHUB_RUN_ID}). \`Formula/tenaza.rb\` filled by \`packaging/homebrew/update-formula.sh ${version}\` from this release's own checksums.txt."
+
+          # Until this lands on main, `brew upgrade tenaza` cannot see the
+          # release. The hashes come from the checksums just published, so a
+          # human review adds nothing; a refused merge leaves the PR open.
+          if ! gh pr merge "$branch" --merge --delete-branch; then
+            echo "::warning::Could not merge the formula PR for v${version} — merge ${branch} by hand."
+          fi

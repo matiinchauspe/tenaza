@@ -11,7 +11,7 @@ import { shortIdIndex } from "../src/inbox";
 import { STATUSLINE_PASTE_LINE, STATUSLINE_SCRIPT_SNIPPET } from "../src/init";
 import { appendEvent } from "../src/log";
 import { readNotificationRecorder } from "../src/notify";
-import { policyPath } from "../src/paths";
+import { daemonPortPath, policyPath } from "../src/paths";
 import { TENAZA_VERSION } from "../src/version";
 import { runCli } from "./support/cli";
 import { spawnDaemon } from "./support/daemon";
@@ -1295,6 +1295,18 @@ describe("tenaza open (black box, temporary TENAZA_HOME)", () => {
     expect(result.exitCode).toBe(0);
     expect(result.stdout).toContain("http://127.0.0.1:4747/auth?token=tok-abc123");
     expect(readOpenRecorder(home)).toEqual(["http://127.0.0.1:4747/auth?token=tok-abc123"]);
+  });
+
+  test("opens the port the Daemon recorded, so a second home never opens the default one's Daemon", async () => {
+    writeAlive(home);
+    writeDaemonToken(home, "tok-abc123");
+    mkdirSync(path.dirname(daemonPortPath(home)), { recursive: true });
+    writeFileSync(daemonPortPath(home), "4793\n");
+
+    const result = await runCli(["open"], { home, env: { TENAZA_OPEN_RECORDER: "1" } });
+
+    expect(result.exitCode).toBe(0);
+    expect(readOpenRecorder(home)).toEqual(["http://127.0.0.1:4793/auth?token=tok-abc123"]);
   });
 
   test("a fresh heartbeat with no token file yet opens the plain page rather than throwing", async () => {

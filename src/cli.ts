@@ -9,7 +9,7 @@ import { MIN_SHORT_HASH_LENGTH, resolvePrefix } from "./identity";
 import { runInit } from "./init";
 import { allInboxIdentityHashes, shortIdIndex } from "./inbox";
 import { notifyGraveFault } from "./notify";
-import { claudeSettingsPath, DEFAULT_DAEMON_PORT, policyPath, tenazaHome } from "./paths";
+import { claudeSettingsPath, policyPath, tenazaHome } from "./paths";
 import {
   type ResolutionOutcome,
   resolveInboxItem,
@@ -311,7 +311,7 @@ async function runOpen(): Promise<number> {
   }
 
   const token = readDaemonToken(home);
-  const url = buildDaemonUrl(DEFAULT_DAEMON_PORT, token);
+  const url = buildDaemonUrl(readDaemonPort(home), token);
   openBrowser(home, url);
   process.stdout.write(`tenaza: abriendo ${url}\n`);
   return 0;

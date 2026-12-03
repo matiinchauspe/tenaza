@@ -24,8 +24,10 @@ const STATUSLINE_VALUE = { type: "command", command: STATUSLINE_PASTE_LINE };
 export type PluginStep =
   | { status: "installed" }
   | { status: "already-installed" }
+  | { status: "updated"; alsoEnabled: boolean }
+  | { status: "enabled" }
   | { status: "no-claude" }
-  | { status: "failed"; detail: string };
+  | { status: "failed"; detail: string; byHand?: string };
 
 export interface InitResult {
   policyWritten: boolean;

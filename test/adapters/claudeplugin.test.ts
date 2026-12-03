@@ -10,11 +10,14 @@ import {
   pluginStepMessage,
   readClaudeRecorder,
 } from "../../src/adapters/claudeplugin";
+import { TENAZA_VERSION } from "../../src/version";
 
 const TENAZA_INSTALLED = JSON.stringify([
   { id: "arsenal@arsenal", scope: "user", enabled: true },
-  { id: "tenaza@tenaza", scope: "user", enabled: true },
+  { id: "tenaza@tenaza", scope: "user", enabled: true, version: TENAZA_VERSION },
 ]);
+const tenazaListed = (extra: Record<string, unknown>) =>
+  JSON.stringify([{ id: "tenaza@tenaza", scope: "user", enabled: true, version: TENAZA_VERSION, ...extra }]);
 const TENAZA_MARKETPLACE = JSON.stringify([{ name: "tenaza", source: "github", repo: "matiinchauspe/tenaza" }]);
 
 function scriptedRunner(replies: Record<string, { exitCode: number; stdout: string; stderr?: string }>): {
@@ -67,6 +70,62 @@ describe("installClaudePlugin", () => {
     expect(calls).toEqual([["plugin", "list", "--json"]]);
   });
 
+  test("a user install older than this version is updated through the claude CLI", () => {
+    const { run, calls } = scriptedRunner({
+      "plugin list --json": { exitCode: 0, stdout: tenazaListed({ version: "0.3.0" }) },
+    });
+
+    expect(installClaudePlugin(run)).toEqual({ status: "updated", alsoEnabled: false });
+    expect(calls).toEqual([["plugin", "list", "--json"], ["plugin", "update", "tenaza@tenaza", "--scope", "user", "--yes"]]);
+  });
+
+  test("a disabled user install is enabled, not reported as installed", () => {
+    const { run, calls } = scriptedRunner({
+      "plugin list --json": { exitCode: 0, stdout: tenazaListed({ enabled: false }) },
+    });
+
+    expect(installClaudePlugin(run)).toEqual({ status: "enabled" });
+    expect(calls.at(-1)).toEqual(["plugin", "enable", "tenaza@tenaza", "--scope", "user"]);
+  });
+
+  test("an old and disabled install is updated and then enabled", () => {
+    const { run, calls } = scriptedRunner({
+      "plugin list --json": { exitCode: 0, stdout: tenazaListed({ version: "0.3.0", enabled: false }) },
+    });
+
+    expect(installClaudePlugin(run)).toEqual({ status: "updated", alsoEnabled: true });
+    expect(calls.map((call) => call[1])).toEqual(["list", "update", "enable"]);
+  });
+
+  test("a version newer than this binary, or one that does not parse, is judged apart", () => {
+    const newer = scriptedRunner({ "plugin list --json": { exitCode: 0, stdout: tenazaListed({ version: "99.0.0" }) } });
+    expect(installClaudePlugin(newer.run)).toEqual({ status: "already-installed" });
+
+    const unknown = scriptedRunner({ "plugin list --json": { exitCode: 0, stdout: tenazaListed({ version: "unknown" }) } });
+    expect(installClaudePlugin(unknown.run)).toEqual({ status: "updated", alsoEnabled: false });
+  });
+
+  test("a failing update is reported with the by-hand update command, and nothing is enabled after it", () => {
+    const { run, calls } = scriptedRunner({
+      "plugin list --json": { exitCode: 0, stdout: tenazaListed({ version: "0.3.0", enabled: false }) },
+      "plugin update tenaza@tenaza --scope user --yes": { exitCode: 1, stdout: "", stderr: "offline\n" },
+    });
+
+    const step = installClaudePlugin(run);
+    expect(step.status).toBe("failed");
+    expect(pluginStepMessage(step)).toContain("/plugin update tenaza@tenaza");
+    expect(calls.map((call) => call[1])).toEqual(["list", "update"]);
+  });
+
+  test("a failing enable is reported with the by-hand enable command", () => {
+    const { run } = scriptedRunner({
+      "plugin list --json": { exitCode: 0, stdout: tenazaListed({ enabled: false }) },
+      "plugin enable tenaza@tenaza --scope user": { exitCode: 1, stdout: "", stderr: "denied\n" },
+    });
+
+    expect(pluginStepMessage(installClaudePlugin(run))).toContain("/plugin enable tenaza@tenaza");
+  });
+
   test("a project-scoped install elsewhere does not count as installed for the user", () => {
     const { run, calls } = scriptedRunner({
       "plugin list --json": {
@@ -113,6 +172,8 @@ describe("pluginStepMessage", () => {
   test("each outcome is one `tenaza: …` line, and the two that skip say how to install by hand", () => {
     const installed = pluginStepMessage({ status: "installed" });
     const already = pluginStepMessage({ status: "already-installed" });
+    expect(pluginStepMessage({ status: "updated", alsoEnabled: true })).toMatch(/^tenaza: updated .*enabled.*\n$/);
+    expect(pluginStepMessage({ status: "enabled" })).toMatch(/^tenaza: enabled .*\n$/);
     expect(installed).toMatch(/^tenaza: installed .*\n$/);
     expect(already).toMatch(/^tenaza: .*already installed.*\n$/);
 

@@ -181,6 +181,23 @@ describe("tenaza init's plugin step (black box, `claude` recorded, never run)", 
     expect(JSON.parse(readFileSync(settingsPath, "utf8"))).not.toHaveProperty("tui");
   });
 
+  test("over a stale or disabled install, updates and enables it instead of saying it is already installed", async () => {
+    const staged = JSON.stringify([{ id: "tenaza@tenaza", scope: "user", enabled: false, version: "0.3.0" }]);
+    const result = await runCli(["init"], {
+      home,
+      env: { TENAZA_CLAUDE_SETTINGS: settingsPath, TENAZA_CLAUDE_RECORDER: staged },
+    });
+
+    expect(result.exitCode).toBe(0);
+    expect(readClaudeRecorder(home)).toEqual([
+      ["plugin", "list", "--json"],
+      ["plugin", "update", "tenaza@tenaza", "--scope", "user", "--yes"],
+      ["plugin", "enable", "tenaza@tenaza", "--scope", "user"],
+    ]);
+    expect(result.stdout).toContain("tenaza: updated ");
+    expect(result.stdout).not.toContain("already installed");
+  });
+
   test("without `claude` on PATH, skips the plugin, says how to install it by hand, and still writes the policy and the statusline", async () => {
     const result = await runCli(["init"], {
       home,

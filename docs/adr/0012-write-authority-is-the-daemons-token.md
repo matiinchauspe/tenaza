@@ -4,9 +4,9 @@ Every Daemon route that changes anything (answering an Inbox item, running or di
 focusing or archiving a Session) needs the per-launch token the Daemon writes under its state
 directory. A client that is not a browser reaches that authority through a CLI verb that reads the
 token itself, in its own process. `tenaza focus` is the verb that never lets the token out:
-whoever spawns it sees none. `tenaza open` and `tenaza ui` do hand it out, since they print the
-signed-in URL (`?token=`) to stdout, and the plugin's `/tenaza` command shows that output verbatim.
-The Glance spawns `focus` and never reads `open`'s stdout. The fence guards the focus verb: `runsTenazaFocus` in `src/fence.ts` holds `tenaza focus` as a
+whoever spawns it sees none. `tenaza open` and `tenaza ui` hand the signed-in URL (`?token=`) to
+the browser only and print the URL without it, so the plugin's `/tenaza` command, which shows that
+output verbatim, never puts the token in an agent's transcript. The fence guards the focus verb: `runsTenazaFocus` in `src/fence.ts` holds `tenaza focus` as a
 `human` Action when an agent runs it through the Bash tool, beside the existing checks on the token
 path and the write routes.
 

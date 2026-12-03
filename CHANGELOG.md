@@ -6,6 +6,25 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 release's own section here is what `.github/workflows/release.yml` publishes as that release's
 notes (`scripts/extract-changelog.sh`), with GitHub's own generated PR list appended below it.
 
+## [0.6.0] - 2026-12-03
+
+### Added
+
+- **The Glance**: `/tenaza glance` in Claude Code opens a compact view of the Live surface beside
+  the transcript, one line per project, ranked by urgency. Enter takes you to that project's most
+  urgent Session; `o` opens the Live surface. Run `/tui fullscreen` once to see it.
+- **`tenaza focus <session-id>`** switches the terminal to a Session's tab. When an agent runs it
+  through Bash, the fence holds it for the human.
+- **`tenaza init` installs the Claude Code plugin**, and updates or enables one that is older than
+  the binary or disabled.
+- The Daemon records the port it bound in `state/daemon.port`, so `tenaza open` and
+  `tenaza focus` reach a Daemon started with `--port`.
+
+### Security
+
+- `tenaza open` and `tenaza ui` print the Live surface URL without its token. The browser still
+  opens signed in. Before, `/tenaza` showed the token in the agent's transcript.
+
 ## [0.5.3] - 2026-11-22
 
 ### Fixed

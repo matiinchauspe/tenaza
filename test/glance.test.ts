@@ -7,6 +7,7 @@ import {
   glance,
   isGlanceCommand,
   readBoardFrame,
+  spawnFailure,
   splitSseFrames,
   tenazaHomeFrom,
 } from "../src/glance";
@@ -67,7 +68,7 @@ describe("grouping", () => {
       }),
       NOW,
     );
-    expect(view.lines).toEqual([{ project: "rudy", states: ["working"], top: "working" }]);
+    expect(view.lines).toEqual([{ project: "rudy", states: ["working"], top: "working", focus: "b" }]);
   });
 });
 
@@ -85,7 +86,12 @@ describe("urgency", () => {
       }),
       NOW,
     );
-    expect(view.lines[0]).toEqual({ project: "p", states: ["asks", "stalled", "waiting", "working"], top: "asks" });
+    expect(view.lines[0]).toEqual({
+      project: "p",
+      states: ["asks", "stalled", "waiting", "working"],
+      top: "asks",
+      focus: "ask",
+    });
   });
 
   test("a native prompt reads as waiting, like a Turn that ended", () => {
@@ -117,6 +123,58 @@ describe("urgency", () => {
       "beta:working",
       "zeta:working",
     ]);
+  });
+});
+
+describe("the Session a line focuses", () => {
+  test("is the line's most urgent Session: asks, then stalled, then waiting, then working", () => {
+    const line = (sessions: GlanceSession[], inbox: GlancePayload["inbox"] = []) =>
+      glance(payload({ sessions, inbox }), NOW).lines[0]?.focus;
+    const work = session("work", "p");
+    const wait = session("wait", "p", { turnWait: { since: ago(30), backgroundCount: 0 } });
+    const stall = session("stall", "p", { lastEventTs: ago(16 * 60) });
+    const ask = session("ask", "p");
+    const held = [{ sessionId: "ask", ts: ago(20), decision: "held" as const }];
+
+    expect(line([work, wait, stall, ask], held)).toBe("ask");
+    expect(line([work, wait, stall])).toBe("stall");
+    expect(line([work, wait])).toBe("wait");
+    expect(line([work])).toBe("work");
+  });
+
+  test("a lapsed hold no longer pulls the focus to its Session", () => {
+    const view = glance(
+      payload({
+        sessions: [session("lapsed", "p"), session("wait", "p", { turnWait: { since: ago(30), backgroundCount: 0 } })],
+        inbox: [{ sessionId: "lapsed", ts: ago(181), decision: "held" }],
+      }),
+      NOW,
+    );
+    expect(view.lines[0]?.focus).toBe("wait");
+  });
+
+  test("between two equally urgent Sessions, the one silent longest", () => {
+    const view = glance(
+      payload({
+        sessions: [
+          session("a-recent", "p", { turnWait: { since: ago(5), backgroundCount: 0 }, lastEventTs: ago(5) }),
+          session("z-older", "p", { turnWait: { since: ago(90), backgroundCount: 0 }, lastEventTs: ago(90) }),
+        ],
+      }),
+      NOW,
+    );
+    expect(view.lines[0]?.focus).toBe("z-older");
+  });
+
+  test("an ended Session is never focused, even when it is the only one left asking", () => {
+    const view = glance(
+      payload({
+        sessions: [session("gone", "p", { endedAt: ago(5) }), session("alive", "p")],
+        inbox: [{ sessionId: "gone", ts: ago(5), decision: "held" }],
+      }),
+      NOW,
+    );
+    expect(view.lines).toEqual([{ project: "p", states: ["working"], top: "working", focus: "alive" }]);
   });
 });
 
@@ -209,6 +267,26 @@ describe("where the Daemon is", () => {
   test("in the default home, no recorded port falls back to Tenaza's default", () => {
     expect(daemonPortFrom({}, undefined)).toBe(DEFAULT_DAEMON_PORT);
     expect(daemonPortFrom({}, "not a port")).toBe(DEFAULT_DAEMON_PORT);
+  });
+});
+
+describe("a spawned verb that fails", () => {
+  test("a zero exit is no failure", () => {
+    expect(spawnFailure("focus", 0, "")).toBeUndefined();
+  });
+
+  test("shows the verb's own first line of complaint, on one line", () => {
+    expect(spawnFailure("focus", 1, "\ntenaza: unknown Session abc\nmore detail\n")).toBe(
+      "tenaza focus: unknown Session abc",
+    );
+  });
+
+  test("says how it exited when the verb said nothing", () => {
+    expect(spawnFailure("open", 2, "  \n")).toBe("tenaza open salió con código 2");
+  });
+
+  test("a verb that could not start at all", () => {
+    expect(spawnFailure("focus", undefined, "")).toBe("tenaza focus no arrancó: ¿está `tenaza` en el PATH?");
   });
 });
 

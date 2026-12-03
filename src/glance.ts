@@ -35,6 +35,7 @@ export interface GlanceLine {
   project: string;
   states: GlanceState[];
   top: GlanceState;
+  focus: string;
 }
 
 export interface Glance {
@@ -54,22 +55,37 @@ export function glance(payload: GlancePayload, now: Date): Glance {
   }
   const asks = payload.inbox.length - pending;
 
-  const byProject = new Map<string, GlanceState[]>();
+  const byProject = new Map<string, Ranked[]>();
   for (const session of payload.sessions) {
     if (session.endedAt !== undefined) continue;
-    const state = stateOf(session, asking, now, stallMinutes);
+    const ranked = { state: stateOf(session, asking, now, stallMinutes), session };
     const project = projectLabel(session.project);
-    byProject.set(project, [...(byProject.get(project) ?? []), state]);
+    byProject.set(project, [...(byProject.get(project) ?? []), ranked]);
   }
 
   const lines = [...byProject.entries()]
-    .map(([project, states]): GlanceLine => {
-      const sorted = [...states].sort((a, b) => rank(a) - rank(b));
-      return { project, states: sorted, top: sorted[0] as GlanceState };
+    .map(([project, ranked]): GlanceLine => {
+      const sorted = [...ranked].sort(byUrgency);
+      const top = sorted[0] as Ranked;
+      return { project, states: sorted.map((r) => r.state), top: top.state, focus: top.session.id };
     })
     .sort((a, b) => rank(a.top) - rank(b.top) || a.project.localeCompare(b.project));
 
   return { lines, inbox: { asks, pending } };
+}
+
+interface Ranked {
+  state: GlanceState;
+  session: GlanceSession;
+}
+
+/** Within one state, the Session silent longest has waited on the human longest. */
+function byUrgency(a: Ranked, b: Ranked): number {
+  return (
+    rank(a.state) - rank(b.state) ||
+    (a.session.lastEventTs ?? "").localeCompare(b.session.lastEventTs ?? "") ||
+    a.session.id.localeCompare(b.session.id)
+  );
 }
 
 function stateOf(session: GlanceSession, asking: Set<string>, now: Date, stallMinutes: number): GlanceState {
@@ -125,6 +141,17 @@ export function daemonPortFrom(env: { TENAZA_HOME?: string }, text: string | und
   const port = Number(text?.trim());
   if (Number.isInteger(port) && port > 0 && port < 65536) return port;
   return env.TENAZA_HOME === undefined ? DEFAULT_DAEMON_PORT : undefined;
+}
+
+export function spawnFailure(verb: string, exitCode: number | undefined, stderr: string): string | undefined {
+  if (exitCode === undefined) return `tenaza ${verb} no arrancó: ¿está \`tenaza\` en el PATH?`;
+  if (exitCode === 0) return undefined;
+  const said = stderr
+    .split("\n")
+    .map((line) => line.trim())
+    .find((line) => line.length > 0);
+  if (said === undefined) return `tenaza ${verb} salió con código ${exitCode}`;
+  return `tenaza ${verb}: ${said.replace(/^tenaza: /, "")}`;
 }
 
 /** Claude Code may report the command with its plugin prefix. */

@@ -4,6 +4,7 @@ import {
   type GlanceSession,
   daemonPortFile,
   daemonPortFrom,
+  feedGate,
   glance,
   isGlanceCommand,
   readBoardFrame,
@@ -297,5 +298,28 @@ describe("the command", () => {
     expect(isGlanceCommand({ command: "tenaza", args: "" })).toBe(false);
     expect(isGlanceCommand({ command: "tenaza", args: "open" })).toBe(false);
     expect(isGlanceCommand({ command: "other", args: "glance" })).toBe(false);
+  });
+});
+
+describe("feedGate", () => {
+  test("a second start while a feed runs is refused", () => {
+    const gate = feedGate();
+    expect(gate.start()).toBeDefined();
+    expect(gate.start()).toBeUndefined();
+  });
+
+  test("stop aborts the running feed, and the next start gets a fresh one", () => {
+    const gate = feedGate();
+    const first = gate.start();
+    gate.stop();
+    expect(first?.aborted).toBe(true);
+
+    const second = gate.start();
+    expect(second).toBeDefined();
+    expect(second?.aborted).toBe(false);
+  });
+
+  test("stop with no feed running does nothing", () => {
+    expect(() => feedGate().stop()).not.toThrow();
   });
 });

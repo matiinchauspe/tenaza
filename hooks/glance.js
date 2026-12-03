@@ -2,6 +2,7 @@
 import {
   daemonPortFile,
   daemonPortFrom,
+  feedGate,
   glance,
   isGlanceCommand,
   readBoardFrame,
@@ -21,8 +22,8 @@ const WORD = { asks: 'pide', stalled: 'trabada', waiting: 'te espera', working: 
 
 let board
 let feed = 'connecting'
-let feeding = false
 let notice
+const gate = feedGate()
 
 export function register(on) {
   on('command.run', async ($, e, next) => {
@@ -38,31 +39,48 @@ export function register(on) {
     const ui = $.ui.resolve(e)
     return ui.Box({ flexDirection: 'column', children: body($, ui, e.props.bodyColumns) })
   })
+
+  // Otherwise the curl child and the timer run until Claude Code exits.
+  on('ui.close', async ($, e, next) => {
+    const result = await next(e)
+    if (e.id === PANE) gate.stop()
+    return result
+  })
 }
 
 async function holdFeed($) {
-  if (feeding) return
-  feeding = true
-  $.clock.every(TICK_MS, () => {
+  const signal = gate.start()
+  if (signal === undefined) return
+  board = undefined
+  feed = 'connecting'
+  const tick = $.clock.every(TICK_MS, () => {
     if (board) $.ui.invalidate('ui.render')
   })
+  const stopped = new Promise((resolve) => signal.addEventListener('abort', resolve, { once: true }))
   const env = { TENAZA_HOME: await $.env.get('TENAZA_HOME'), HOME: await $.env.get('HOME') }
   const home = tenazaHomeFrom(env)
-  for (;;) {
+  while (!signal.aborted) {
     const port = daemonPortFrom(env, await $.fs.read(daemonPortFile(home)).catch(() => undefined))
-    if (port !== undefined) await follow($, port)
+    if (port !== undefined) await follow($, port, stopped)
+    if (signal.aborted) break
     board = undefined
     feed = 'down'
     $.ui.invalidate('ui.render')
-    await new Promise((resolve) => $.clock.after(RECONNECT_MS, resolve))
+    await Promise.race([new Promise((resolve) => $.clock.after(RECONNECT_MS, resolve)), stopped])
   }
+  tick.cancel()
 }
 
 // `$.http.fetch` buffers the whole body, and `/events` never ends, so a child curl holds the stream.
-async function follow($, port) {
+// Leaving the loop kills the child; `stopped` is what ends it while curl is silent.
+async function follow($, port, stopped) {
   let rest = ''
+  const chunks = $.process.spawn({ argv: ['curl', '-sN', `http://127.0.0.1:${port}/events`] })[Symbol.asyncIterator]()
   try {
-    for await (const chunk of $.process.spawn({ argv: ['curl', '-sN', `http://127.0.0.1:${port}/events`] })) {
+    for (;;) {
+      const next = await Promise.race([chunks.next(), stopped.then(() => ({ done: true }))])
+      if (next.done) break
+      const chunk = next.value
       if (chunk.stream !== 'stdout') continue
       const split = splitSseFrames(rest + chunk.text)
       rest = split.rest
@@ -77,6 +95,8 @@ async function follow($, port) {
     }
   } catch {
     // Thrown when curl is missing or fails to spawn.
+  } finally {
+    await chunks.return?.().catch(() => {})
   }
 }
 

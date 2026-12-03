@@ -158,3 +158,18 @@ export function spawnFailure(verb: string, exitCode: number | undefined, stderr:
 export function isGlanceCommand(run: { command: string; args: string }): boolean {
   return (run.command === "tenaza" || run.command === "tenaza:tenaza") && run.args.trim() === "glance";
 }
+
+export function feedGate(): { start(): AbortSignal | undefined; stop(): void } {
+  let run: AbortController | undefined;
+  return {
+    start() {
+      if (run !== undefined) return undefined;
+      run = new AbortController();
+      return run.signal;
+    },
+    stop() {
+      run?.abort();
+      run = undefined;
+    },
+  };
+}

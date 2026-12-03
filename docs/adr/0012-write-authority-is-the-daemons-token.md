@@ -8,9 +8,9 @@ token. The fence guards the verb: `runsTenazaFocus` in `src/fence.ts` holds `ten
 `human` Action when an agent runs it through the Bash tool, beside the existing checks on the token
 path and the write routes.
 
-Rejected: letting the Glance read the token and call the routes itself. It would put the one secret
-in a mod an agent can read and edit, and every client would then hold write authority rather than
-asking the verb that does. The mod instead spawns the verb through `$.process.run`
+Rejected: letting the Glance read the token and call the routes itself. That puts the one secret in
+a mod an agent can read and edit, and makes every such client a holder of write authority instead of
+a caller of the verb. The mod instead spawns the verb through `$.process.run`
 (`hooks/glance.js`), which the PreToolUse hook never sees, so the Glance's own focus is not held
 while an agent's is.
 

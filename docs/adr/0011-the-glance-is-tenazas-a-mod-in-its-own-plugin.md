@@ -9,8 +9,8 @@ boundary (ADR 0001).
 Rejected: a panel in the Orca host, which would make the view a feature of one host that Tenaza does
 not control and leave every other terminal without it; and a terminal version of the Live surface,
 which would be a second board to keep in step with the first and still sit outside the transcript.
-Trades a surface that exists only where Claude Code mods run for one that is Tenaza's to evolve and
-needs no host's cooperation.
+The cost: the Glance exists only where Claude Code mods run, in exchange for a surface that is
+Tenaza's to evolve and needs no host's cooperation.
 
 The Glance acts through the CLI, not by reaching into the Daemon: the mod spawns `tenaza focus`
-from the mod through `$.process.run`, never through the Bash tool (ADR 0012).
+through `$.process.run`, never through the Bash tool (ADR 0012).

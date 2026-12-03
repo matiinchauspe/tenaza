@@ -129,13 +129,12 @@ _Avoid_: Dashboard, UI, panel, board, TUI
 **Glance**:
 A compact view of the Live surface docked beside an agent's transcript, one line per project, for
 noticing what needs the human without leaving the Session. Not bound to show what the Live surface
-shows. Tenaza's own, shipped in its plugin (ADR 0011).
+shows. Shipped as a mod in Tenaza's plugin (ADR 0011).
 _Avoid_: Panel, sidebar, mod, widget
 
 **Write authority**:
-The power to change state through the Daemon (answer, run, dismiss, focus or archive), held by the
-Daemon's per-launch token alone. A client that is not a browser gets it only through a CLI verb that
-reads the token in its own process, which the fence guards (ADR 0012).
+The power to change state through the Daemon, held by its per-launch token alone. A client that is
+not a browser reaches it only through a CLI verb the fence guards (ADR 0012).
 _Avoid_: Permission, credential, session cookie
 
 **Daemon**:

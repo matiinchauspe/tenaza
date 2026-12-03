@@ -316,6 +316,17 @@ describe("tenaza ui — the Daemon (ticket 07)", () => {
     }
   });
 
+  test("the startup line prints the unsigned URL — the token never reaches stdout", async () => {
+    const daemon = await spawnDaemon(["--port", "0"], { home });
+    try {
+      expect(daemon.startupOutput).toContain(`tenaza: serving on http://127.0.0.1:${daemon.port}/\n`);
+      expect(daemon.startupOutput).not.toContain("token");
+      expect(daemon.startupOutput).not.toContain(daemon.token);
+    } finally {
+      await daemon.stop();
+    }
+  });
+
   test("the launcher opens /auth?token=, not /?token= — the route that validates server-side", async () => {
     const daemon = await spawnDaemon(["--port", "0"], { home });
     try {
@@ -491,6 +502,8 @@ describe("tenaza ui — the Daemon (ticket 07)", () => {
       expect(second.exitCode).toBe(0);
       expect(second.stdout).toContain("already serving");
       expect(second.stdout).toContain(`port ${daemon.port}`);
+      expect(second.stdout).not.toContain("token");
+      expect(second.stdout).not.toContain(daemon.token);
 
       // Untouched by the second launch — the SAME token the first process minted.
       expect(readDaemonToken(home)).toBe(daemon.token);

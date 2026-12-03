@@ -313,7 +313,8 @@ async function runOpen(): Promise<number> {
   const token = readDaemonToken(home);
   const url = buildDaemonUrl(readDaemonPort(home), token);
   openBrowser(home, url);
-  process.stdout.write(`tenaza: abriendo ${url}\n`);
+  // The signed URL goes to the browser only: stdout lands in the agent's transcript through `/tenaza`.
+  process.stdout.write(`tenaza: abriendo ${buildDaemonUrl(readDaemonPort(home), undefined)}\n`);
   return 0;
 }
 

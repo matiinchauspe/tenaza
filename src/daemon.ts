@@ -949,7 +949,8 @@ export async function runUi(options: RunUiOptions = {}): Promise<number> {
     clearDaemonFiles(home);
   };
 
-  print(`tenaza: serving on ${url}`);
+  // Unsigned: a service manager's log keeps this line, and the token must not outlive the Daemon in it.
+  print(`tenaza: serving on ${buildDaemonUrl(boundPort, undefined)}`);
   if (shouldOpen) openBrowser(home, url);
 
   await shutdownRequested;

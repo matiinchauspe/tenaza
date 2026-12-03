@@ -101,7 +101,6 @@ async function follow($, port, stopped) {
 }
 
 // Spawned, not run through the Bash tool, so the fence never sees the Glance's own `tenaza focus`.
-// Stdout is never read: `tenaza open` prints its signed-in URL there.
 async function act($, verb, args) {
   let failure
   try {

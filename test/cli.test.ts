@@ -1293,7 +1293,9 @@ describe("tenaza open (black box, temporary TENAZA_HOME)", () => {
     const result = await runCli(["open"], { home, env: { TENAZA_OPEN_RECORDER: "1" } });
 
     expect(result.exitCode).toBe(0);
-    expect(result.stdout).toContain("http://127.0.0.1:4747/auth?token=tok-abc123");
+    expect(result.stdout).toContain("http://127.0.0.1:4747/");
+    expect(result.stdout).not.toContain("token");
+    expect(result.stdout).not.toContain("tok-abc123");
     expect(readOpenRecorder(home)).toEqual(["http://127.0.0.1:4747/auth?token=tok-abc123"]);
   });
 

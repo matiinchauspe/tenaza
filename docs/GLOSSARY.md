@@ -134,7 +134,9 @@ _Avoid_: Panel, sidebar, mod, widget
 
 **Write authority**:
 The power to change state through the Daemon, held by its per-launch token alone. A client that is
-not a browser reaches it only through a CLI verb the fence guards (ADR 0012).
+not a browser reaches it through a CLI verb that reads the token in its own process; `tenaza open`
+and `tenaza ui` also print the signed-in URL, so the token leaves the Daemon's process there too
+(ADR 0012).
 _Avoid_: Permission, credential, session cookie
 
 **Daemon**:

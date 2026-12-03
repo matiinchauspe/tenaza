@@ -5,6 +5,7 @@ import {
   glance,
   isGlanceCommand,
   readBoardFrame,
+  spawnFailure,
   splitSseFrames,
   tenazaHomeFrom,
 } from '../src/glance.ts'
@@ -21,6 +22,7 @@ const WORD = { asks: 'pide', stalled: 'trabada', waiting: 'te espera', working: 
 let board
 let feed = 'connecting'
 let feeding = false
+let notice
 
 export function register(on) {
   on('command.run', async ($, e, next) => {
@@ -34,7 +36,7 @@ export function register(on) {
     // A reload starts the module over while the pane stays open.
     void holdFeed($)
     const ui = $.ui.resolve(e)
-    return ui.Box({ flexDirection: 'column', children: body(ui) })
+    return ui.Box({ flexDirection: 'column', children: body($, ui, e.props.bodyColumns) })
   })
 }
 
@@ -78,20 +80,50 @@ async function follow($, port) {
   }
 }
 
-function body(ui) {
+// Spawned, not run through the Bash tool, so the fence never sees the Glance's own `tenaza focus`.
+// Stdout is never read: `tenaza open` prints its signed-in URL there.
+async function act($, verb, args) {
+  let failure
+  try {
+    const { exitCode, stderr } = await $.process.run(['tenaza', verb, ...args], { timeoutMs: 10_000 })
+    failure = spawnFailure(verb, exitCode, stderr)
+  } catch {
+    failure = spawnFailure(verb, undefined, '')
+  }
+  notice = failure
+  $.ui.invalidate('ui.render')
+}
+
+function body($, ui, columns) {
   if (!board) {
     const note = feed === 'down' ? 'El Daemon no está corriendo — reintento en 3 s.' : 'Conectando con el Daemon…'
     return [txt(ui, note, { dimColor: true }), blank(ui), txt(ui, 'esc cierra', { dimColor: true })]
   }
   const view = glance(board, new Date())
   const width = Math.min(22, Math.max(8, ...view.lines.map((line) => line.project.length)))
-  const rows = view.lines.map((line) =>
-    txt(ui, `${clip(line.project, width).padEnd(width)}  ${line.states.map((s) => GLYPH[s]).join('').padEnd(4)}  ${WORD[line.top]}`, {
-      color: COLOR[line.top],
+  const rows = view.lines.map((line, i) =>
+    ui.Button({
+      key: `line:${line.project}`,
+      plain: true,
+      ...(i === 0 ? { autoFocus: true } : {}),
+      onPress: () => act($, 'focus', [line.focus]),
+      children: [
+        txt(ui, `${clip(line.project, width).padEnd(width)}  ${line.states.map((s) => GLYPH[s]).join('').padEnd(4)}  ${WORD[line.top]}`, {
+          color: COLOR[line.top],
+        }),
+      ],
     }),
   )
   if (rows.length === 0) rows.push(txt(ui, 'Ninguna sesión viva.', { dimColor: true }))
-  return [...rows, blank(ui), inboxRow(ui, view.inbox), blank(ui), txt(ui, '⚑ pide  ⚠ trabada  ◐ espera  ● corre  ·  esc cierra', { dimColor: true })]
+  return [
+    ...rows,
+    blank(ui),
+    inboxRow(ui, view.inbox),
+    ...(notice ? [txt(ui, clip(notice, Math.max(8, columns ?? 120)), { color: 'red' })] : []),
+    blank(ui),
+    ui.Button({ key: 'open', hotkey: 'o', plain: true, label: 'abrir el Live surface', onPress: () => act($, 'open', []) }),
+    txt(ui, '⚑ pide  ⚠ trabada  ◐ espera  ● corre  ·  enter enfoca  ·  esc cierra', { dimColor: true }),
+  ]
 }
 
 function inboxRow(ui, { asks, pending }) {

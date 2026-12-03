@@ -194,4 +194,11 @@ describe("the Glance mod's wiring", () => {
       expect(readFileSync(path.join(import.meta.dir, "..", file), "utf8")).not.toMatch(/token/i);
     }
   });
+
+  test("the mod writes only through spawned `tenaza` verbs: no HTTP call and no tool call of its own", () => {
+    for (const file of ["hooks/glance.js", "src/glance.ts"]) {
+      const source = readFileSync(path.join(import.meta.dir, "..", file), "utf8");
+      expect(source).not.toMatch(/\$\.http\.\w+\(|\$\.tool\.\w+\(|\bfetch\(|\bPOST\b|'-X'|'-d'|'--data/);
+    }
+  });
 });

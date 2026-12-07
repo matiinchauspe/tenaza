@@ -17,4 +17,9 @@ describe("slugify", () => {
     expect(slugify("  Hello   World ")).toBe("hello-world");
     expect(slugify("foo-- bar")).toBe("foo-bar");
   });
+
+  test("folds accented letters to ASCII", () => {
+    expect(slugify("Crème Brûlée")).toBe("creme-brulee");
+    expect(slugify("İstanbul")).toBe("istanbul");
+  });
 });

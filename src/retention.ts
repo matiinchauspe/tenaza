@@ -1,7 +1,7 @@
 import { isArchived } from "./sessions";
 
 /** How long an archived Session's record stays in TENAZA_HOME before tenaza deletes it. */
-export const ARCHIVE_RETENTION_DAYS = 7;
+export const ARCHIVE_RETENTION_MS = 7 * 24 * 60 * 60 * 1000;
 
 /**
  * Takes the same ISO-8601 inputs as `isArchived`: this id's latest archive ts
@@ -14,5 +14,5 @@ export function isExpired(archivedAt: string | undefined, lastEventTs: string | 
   if (archivedAt === undefined || !isArchived(archivedAt, lastEventTs)) return false;
   const archivedMs = Date.parse(archivedAt);
   if (Number.isNaN(archivedMs)) return false;
-  return now.getTime() - archivedMs > ARCHIVE_RETENTION_DAYS * 24 * 60 * 60 * 1000;
+  return now.getTime() - archivedMs > ARCHIVE_RETENTION_MS;
 }

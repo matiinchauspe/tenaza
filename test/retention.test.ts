@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { ARCHIVE_RETENTION_DAYS, isExpired } from "../src/retention";
+import { ARCHIVE_RETENTION_MS, isExpired } from "../src/retention";
 
 const DAY = 24 * 60 * 60 * 1000;
 const archivedAt = "2026-01-01T00:00:00.000Z";
@@ -11,15 +11,15 @@ describe("isExpired", () => {
   });
 
   test("an archive older than the window expires", () => {
-    expect(isExpired(archivedAt, archivedAt, at(ARCHIVE_RETENTION_DAYS * DAY + 1))).toBe(true);
+    expect(isExpired(archivedAt, archivedAt, at(ARCHIVE_RETENTION_MS + 1))).toBe(true);
   });
 
   test("an archive exactly at the window does not expire yet", () => {
-    expect(isExpired(archivedAt, archivedAt, at(ARCHIVE_RETENTION_DAYS * DAY))).toBe(false);
+    expect(isExpired(archivedAt, archivedAt, at(ARCHIVE_RETENTION_MS))).toBe(false);
   });
 
   test("an old archive with no event after it expires", () => {
-    expect(isExpired(archivedAt, undefined, at(ARCHIVE_RETENTION_DAYS * DAY + 1))).toBe(true);
+    expect(isExpired(archivedAt, undefined, at(ARCHIVE_RETENTION_MS + 1))).toBe(true);
   });
 
   test("a Session resumed after its archive never expires", () => {

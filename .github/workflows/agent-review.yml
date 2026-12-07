@@ -9,6 +9,7 @@ on:
 
 permissions:
   contents: read
+  checks: read
 
 # Other labels get a unique group so they never queue behind a review. Never
 # cancel a run: it may have pushed commits.
@@ -40,7 +41,6 @@ jobs:
           app-id: ${{ secrets.FACTORY_APP_ID }}
           private-key: ${{ secrets.FACTORY_APP_PRIVATE_KEY }}
           permission-pull-requests: write
-          permission-checks: read
 
       - name: Start
         # `agent:review` comes off so putting it back is the retry.
@@ -68,7 +68,7 @@ jobs:
 
       - name: Refuse a red PR, wait for a pending one
         env:
-          GH_TOKEN: ${{ steps.start-token.outputs.token }}
+          GH_TOKEN: ${{ github.token }}
           WAIT_MINUTES: "15"
         run: |
           set -euo pipefail

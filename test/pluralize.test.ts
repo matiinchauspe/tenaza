@@ -6,3 +6,8 @@ test("adds an s unless the count is one", () => {
   expect(pluralize(0, "file")).toBe("0 files");
   expect(pluralize(2, "file")).toBe("2 files");
 });
+
+test("uses the given plural for a noun that does not take an s", () => {
+  expect(pluralize(1, "entry", "entries")).toBe("1 entry");
+  expect(pluralize(2, "entry", "entries")).toBe("2 entries");
+});

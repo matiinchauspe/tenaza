@@ -34,4 +34,16 @@ describe("clamp", () => {
     expect(clamp(5, Number.NaN, 10)).toBeNaN();
     expect(clamp(5, 0, Number.NaN)).toBeNaN();
   });
+
+  test("negative and fractional ranges", () => {
+    expect(clamp(-20, -10, -5)).toBe(-10);
+    expect(clamp(-2.5, -2, -1)).toBe(-2);
+    expect(clamp(0.5, 0, 1)).toBe(0.5);
+  });
+
+  test("infinite values and bounds", () => {
+    expect(clamp(Number.POSITIVE_INFINITY, 0, 10)).toBe(10);
+    expect(clamp(Number.NEGATIVE_INFINITY, 0, 10)).toBe(0);
+    expect(clamp(5, Number.NEGATIVE_INFINITY, Number.POSITIVE_INFINITY)).toBe(5);
+  });
 });

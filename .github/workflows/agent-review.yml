@@ -1,0 +1,136 @@
+name: Agent review
+
+# Only same-repo PRs: `pull_request` (never `pull_request_target`) gives a fork
+# PR no secrets, so the mint step below fails for it. The label is the trust
+# boundary; only someone with triage rights can add it.
+on:
+  pull_request:
+    types: [labeled]
+
+permissions:
+  contents: read
+
+# Other labels get a unique group so they never queue behind a review. Never
+# cancel a run: it may have pushed commits.
+concurrency:
+  group: ${{ github.event.label.name == 'agent:review' && format('agent-mutate-pr-{0}', github.event.pull_request.number) || format('ignore-{0}', github.run_id) }}
+  cancel-in-progress: false
+
+jobs:
+  review:
+    if: github.event.label.name == 'agent:review'
+    runs-on: ubuntu-latest
+    # Must stay above Crisol's --timeout, so its ceiling fires first and the
+    # `always()` steps below still run.
+    timeout-minutes: 45
+
+    env:
+      GH_REPO: ${{ github.repository }}
+      PR_NUMBER: ${{ github.event.pull_request.number }}
+      BRANCH: ${{ github.event.pull_request.head.ref }}
+      CHECK_NAME: Test and typecheck
+      RUN_URL: https://github.com/${{ github.repository }}/actions/runs/${{ github.run_id }}
+
+    steps:
+      - name: Mint the start token
+        # Revoked by the action when the job ends.
+        id: start-token
+        uses: actions/create-github-app-token@v2
+        with:
+          app-id: ${{ secrets.FACTORY_APP_ID }}
+          private-key: ${{ secrets.FACTORY_APP_PRIVATE_KEY }}
+          permission-pull-requests: write
+          permission-checks: read
+
+      - name: Start
+        # `agent:review` comes off so putting it back is the retry.
+        # `agent:in-progress` stays on until the run ends, however it ends.
+        env:
+          GH_TOKEN: ${{ steps.start-token.outputs.token }}
+        run: |
+          set -euo pipefail
+          # 404 when the label is already off; that is fine.
+          gh api -X DELETE "repos/$GH_REPO/issues/$PR_NUMBER/labels/agent%3Areview" --silent || true
+          gh api -X DELETE "repos/$GH_REPO/issues/$PR_NUMBER/labels/agent%3Ablocked" --silent || true
+          gh api -X POST "repos/$GH_REPO/issues/$PR_NUMBER/labels" -f 'labels[]=agent:in-progress' --silent
+
+      - name: Checkout the pull request
+        # The branch as it stands now, not the sha in the label event: a queued
+        # run would otherwise lease against a sha the branch already left.
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.ref }}
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Record the head sha
+        run: echo "HEAD_SHA=$(git rev-parse HEAD)" >> "$GITHUB_ENV"
+
+      - name: Refuse a red PR, wait for a pending one
+        env:
+          GH_TOKEN: ${{ steps.start-token.outputs.token }}
+          WAIT_MINUTES: "15"
+        run: |
+          set -euo pipefail
+          reason() { printf '%s\n' "$1" > "$RUNNER_TEMP/failure_reason.txt"; }
+          deadline=$(( $(date +%s) + WAIT_MINUTES * 60 ))
+          # `gh pr checks --watch` would also wait on this workflow's own check,
+          # which is pending until it ends.
+          while :; do
+            conclusion=$(gh api -X GET "repos/$GH_REPO/commits/$HEAD_SHA/check-runs" \
+              -f check_name="$CHECK_NAME" --jq '[.check_runs[]] | sort_by(.id) | last | if . == null then "none" elif .status != "completed" then "pending" else .conclusion end')
+            case "$conclusion" in
+              success) echo "'$CHECK_NAME' is green at $HEAD_SHA"; break ;;
+              none|pending) ;;
+              *)
+                reason "\`checks\` is red at \`${HEAD_SHA}\`; fix it and re-add \`agent:review\`"
+                echo "::error::'$CHECK_NAME' is $conclusion at $HEAD_SHA"
+                exit 1 ;;
+            esac
+            if [ "$(date +%s)" -ge "$deadline" ]; then
+              reason "checks did not finish within ${WAIT_MINUTES} minutes at \`${HEAD_SHA}\`; re-add \`agent:review\` once they have"
+              echo "::error::'$CHECK_NAME' still $conclusion at $HEAD_SHA"
+              exit 1
+            fi
+            echo "'$CHECK_NAME' is $conclusion; waiting"
+            sleep 20
+          done
+
+      - name: Review the pull request
+        run: |
+          printf '%s\n' "review not built yet" > "$RUNNER_TEMP/failure_reason.txt"
+          exit 1
+
+      - name: Mint the publish token
+        # Minted after the agent step so the agent never has this token.
+        if: always() && steps.start-token.outcome == 'success'
+        id: publish-token
+        uses: actions/create-github-app-token@v2
+        with:
+          app-id: ${{ secrets.FACTORY_APP_ID }}
+          private-key: ${{ secrets.FACTORY_APP_PRIVATE_KEY }}
+          permission-pull-requests: write
+
+      - name: Mark blocked and say why
+        if: failure() && steps.publish-token.outcome == 'success'
+        env:
+          GH_TOKEN: ${{ steps.publish-token.outputs.token }}
+        run: |
+          set -euo pipefail
+          reason_file="$RUNNER_TEMP/failure_reason.txt"
+          [ -s "$reason_file" ] || echo "the run failed before giving a reason; see the log" > "$reason_file"
+          {
+            echo "The agent review stopped: $(cat "$reason_file")"
+            echo ""
+            echo "Run: $RUN_URL"
+            echo ""
+            echo "Re-add \`agent:review\` to retry."
+          } > "$RUNNER_TEMP/blocked-comment.md"
+          gh api -X POST "repos/$GH_REPO/issues/$PR_NUMBER/labels" -f 'labels[]=agent:blocked' --silent
+          gh api -X POST "repos/$GH_REPO/issues/$PR_NUMBER/comments" -F body=@"$RUNNER_TEMP/blocked-comment.md" --silent
+
+      - name: Remove in-progress
+        if: always() && steps.publish-token.outcome == 'success'
+        env:
+          GH_TOKEN: ${{ steps.publish-token.outputs.token }}
+        run: gh api -X DELETE "repos/$GH_REPO/issues/$PR_NUMBER/labels/agent%3Ain-progress" --silent || true

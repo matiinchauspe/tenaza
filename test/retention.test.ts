@@ -31,3 +31,36 @@ describe("isExpired", () => {
     expect(isExpired("not-a-date", undefined, at(100 * DAY))).toBe(false);
   });
 });
+
+describe("isExpired keeps the record whenever a time is not canonical", () => {
+  const now = at(30 * DAY);
+
+  test("an event with milliseconds after an archive without them is a resume", () => {
+    expect(isExpired("2026-01-01T00:00:00Z", "2026-01-01T00:00:00.500Z", now)).toBe(false);
+  });
+
+  test("an archive time with an offset keeps the record", () => {
+    expect(isExpired("2026-01-01T02:00:00+02:00", "2026-01-01T01:00:00.000Z", now)).toBe(false);
+  });
+
+  test("an archive time with no zone keeps the record", () => {
+    expect(isExpired("2026-01-01T00:00:00", undefined, now)).toBe(false);
+  });
+
+  test("a last event time that does not parse keeps the record", () => {
+    expect(isExpired(archivedAt, "", now)).toBe(false);
+    expect(isExpired(archivedAt, "0", now)).toBe(false);
+  });
+
+  test("an unparseable archive time next to a real last event keeps the record", () => {
+    expect(isExpired("not-a-date", archivedAt, now)).toBe(false);
+  });
+
+  test("an invalid now keeps the record", () => {
+    expect(isExpired(archivedAt, archivedAt, new Date(Number.NaN))).toBe(false);
+  });
+
+  test("an archive time after now keeps the record", () => {
+    expect(isExpired(at(DAY).toISOString(), undefined, at(0))).toBe(false);
+  });
+});

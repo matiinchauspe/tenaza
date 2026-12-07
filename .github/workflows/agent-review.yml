@@ -175,6 +175,16 @@ jobs:
           CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
         run: bun .crisol/agent-workflows/review/review.ts --inputs "$RUNNER_TEMP/review-inputs" --out "$RUNNER_TEMP"
 
+      - name: Keep the Crisol log
+        # The only record of how many turns Crisol gave the agent, and why.
+        if: always() && steps.review.outcome != 'skipped'
+        uses: actions/upload-artifact@v4
+        with:
+          name: crisol-log
+          path: ~/.crisol/runs/*/log
+          retention-days: 7
+          if-no-files-found: ignore
+
       - name: Mint the publish token
         # Minted after the agent step so the agent never has this token.
         if: always() && steps.start-token.outcome == 'success'

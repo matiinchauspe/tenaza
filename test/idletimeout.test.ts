@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { IDLE_TIMEOUT_MINUTES, isIdle } from "../src/idle-timeout";
+import { IDLE_TIMEOUT_MINUTES, isIdle } from "../src/idletimeout";
 
 const TIMEOUT_MS = IDLE_TIMEOUT_MINUTES * 60_000;
 

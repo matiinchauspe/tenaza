@@ -23,9 +23,10 @@ jobs:
   review:
     if: github.event.label.name == 'agent:review'
     runs-on: ubuntu-latest
-    # Must stay above the check wait plus review.ts's two Crisol --timeouts, so
-    # Crisol's ceiling fires first and the `always()` steps below still run.
-    timeout-minutes: 60
+    # Must stay above the check wait, review.ts's two Crisol --timeouts and its
+    # 20-minute walk over the agent's commits, so Crisol's ceiling fires first
+    # and the `always()` steps below still run.
+    timeout-minutes: 80
 
     env:
       GH_REPO: ${{ github.repository }}
@@ -197,25 +198,13 @@ jobs:
           permission-pull-requests: write
 
       - name: Push the fixes with a lease
-        # The lease is the sha the review started from, so a human push made
-        # during the run always wins. Pushed with the App token, CI re-runs.
+        # Runs after a failed review too: a Run that did not converge still leaves
+        # its green prefix, and every step after this one stays on success() so no
+        # review is posted for it. Pushed with the App token, so CI re-runs.
+        if: always() && steps.publish-token.outcome == 'success'
         env:
           GH_TOKEN: ${{ steps.publish-token.outputs.token }}
-        run: |
-          set -euo pipefail
-          tip=$(cat "$RUNNER_TEMP/green-prefix.txt")
-          if [ "$tip" = "$HEAD_SHA" ]; then
-            echo "The review made no fix; nothing to push."
-            exit 0
-          fi
-          auth=$(printf 'x-access-token:%s' "$GH_TOKEN" | base64 -w0)
-          echo "::add-mask::$auth"
-          if ! git -c core.hooksPath=/dev/null -c "http.https://github.com/.extraheader=AUTHORIZATION: basic $auth" \
-              push --force-with-lease="refs/heads/$BRANCH:$HEAD_SHA" \
-              "https://github.com/$GH_REPO.git" "$tip:refs/heads/$BRANCH"; then
-            printf '%s\n' "Branch advanced during review run" > "$RUNNER_TEMP/failure_reason.txt"
-            exit 1
-          fi
+        run: bash .crisol/agent-workflows/review/push-fixes.sh
 
       - name: Post the review
         env:

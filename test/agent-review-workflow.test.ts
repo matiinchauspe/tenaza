@@ -47,3 +47,20 @@ describe("agent-review.yml keeps the agent away from GitHub writes", () => {
     });
   });
 });
+
+describe("agent-review.yml keeps the green prefix when the review fails", () => {
+  const step = (name: string) => job.steps.find((s) => s.name === name) as Step & { if?: string };
+
+  test("the push runs after a failed review step, only once the publish token exists", () => {
+    expect(step("Push the fixes with a lease").if).toBe("always() && steps.publish-token.outcome == 'success'");
+  });
+
+  test("the review is posted and the human is asked for only after a green run", () => {
+    expect(step("Post the review").if).toBeUndefined();
+    expect(step("Ask for a human on ESCALATED").if).toBeUndefined();
+  });
+
+  test("a failure is announced even when the push is what failed", () => {
+    expect(step("Mark blocked and say why").if).toBe("failure() && steps.publish-token.outcome == 'success'");
+  });
+});

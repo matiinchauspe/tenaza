@@ -22,4 +22,10 @@ describe("slugify", () => {
     expect(slugify("Crème Brûlée")).toBe("creme-brulee");
     expect(slugify("İstanbul")).toBe("istanbul");
   });
+
+  test("folds letters that have no accent to strip", () => {
+    expect(slugify("Straße")).toBe("strasse");
+    expect(slugify("Æsir Øresund Œuvre")).toBe("aesir-oresund-oeuvre");
+    expect(slugify("Łódź Đorđe þorn")).toBe("lodz-dorde-thorn");
+  });
 });

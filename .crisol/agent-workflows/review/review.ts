@@ -72,7 +72,9 @@ function contextFiles(dir: string): string[] {
   return readdirSync(dir)
     .sort()
     .map((name) => path.join(dir, name))
-    .filter((file) => statSync(file).isFile());
+    .filter((file) => statSync(file).isFile())
+    // Crisol refuses a blank --context file, and a fresh PR leaves several inputs blank.
+    .filter((file) => readFileSync(file, "utf8").trim() !== "");
 }
 
 function outcomeReason(result: RunResult): string {

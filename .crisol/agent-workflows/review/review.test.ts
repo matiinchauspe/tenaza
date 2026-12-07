@@ -13,6 +13,12 @@ const FAKE_CRISOL = `#!/usr/bin/env bun
 import { appendFileSync, readFileSync } from "node:fs";
 const args = process.argv.slice(2);
 appendFileSync(process.env.FAKE_LOG, JSON.stringify(args) + "\\n");
+args.forEach((arg, i) => {
+  if (arg === "--context" && readFileSync(args[i + 1], "utf8").trim() === "") {
+    console.error(\`--context \${args[i + 1]} is empty.\`);
+    process.exit(1);
+  }
+});
 const git = (...a) => Bun.spawnSync(["git", ...a], { stdout: "pipe" }).stdout.toString().trim();
 const result = { run: "r1", branch: "crisol/r1", base: "x", iterations: 1, gates: [], network: "open",
   blocked: [], warnings: [], fetchBack: true, finishedAt: 0 };
@@ -157,6 +163,17 @@ describe("review", () => {
     plant({ verdict: "APPROVED", summary: "s", findings: [] });
     await run();
     expect(calls()[0]).not.toContain("--no-container");
+  });
+
+  test("a blank input never reaches crisol run as a --context file", async () => {
+    writeFileSync(path.join(inputs, "review-threads.md"), "\n");
+    plant({ verdict: "APPROVED", summary: "s", findings: [] });
+
+    expect(await run()).toBe(0);
+
+    const first = calls()[0]!;
+    expect(first.filter((a) => a === "--context")).toHaveLength(2);
+    expect(first.join(" ")).not.toContain("review-threads.md");
   });
 
   test("a Template without {{task}} fails before crisol run starts", async () => {

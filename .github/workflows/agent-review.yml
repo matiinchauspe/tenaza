@@ -107,7 +107,7 @@ jobs:
           set -euo pipefail
           inputs="$RUNNER_TEMP/review-inputs"
           mkdir -p "$inputs"
-          or_none() { [ -s "$1" ] || printf '%s\n' "$2" > "$1"; }
+          or_none() { grep -q "[^[:space:]]" "$1" || printf '%s\n' "$2" > "$1"; }
 
           git diff --no-color "origin/$BASE_REF...$HEAD_SHA" > "$inputs/diff.patch"
           or_none "$inputs/diff.patch" "the pull request changes nothing"

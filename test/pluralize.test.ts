@@ -16,3 +16,8 @@ test("prints a count that is not a whole number of zero or more as is, with the 
   expect(pluralize(-1, "file")).toBe("-1 files");
   expect(pluralize(1.5, "file")).toBe("1.5 files");
 });
+
+test("pluralizes the last word of a multi-word noun", () => {
+  expect(pluralize(1, "log line")).toBe("1 log line");
+  expect(pluralize(3, "log line")).toBe("3 log lines");
+});

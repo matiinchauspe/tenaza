@@ -16,6 +16,7 @@ import { appendEvent, readSessionEvents, sessionHasStarted } from "../log";
 import { maxUsageSample, notifyParked, notifyThresholdCrossed, shouldNotifyThresholdCrossing } from "../notify";
 import { sessionLabelsMarkerPath, usageSampleMarkerPath } from "../paths";
 import { loadPolicy, policyWarning } from "../policy";
+import { pluralize } from "../pluralize";
 import { buildSessionIndex } from "../sessions";
 import { captureProcessMarker, captureTerminalLocator } from "../terminallocator";
 import { measureContextTokens } from "../transcript";
@@ -273,9 +274,7 @@ function liveApproveReason(): string {
 }
 
 function describeSkippedLines(skipped: number): string {
-  return `${skipped} log line${skipped === 1 ? "" : "s"} could not be read and ${
-    skipped === 1 ? "was" : "were"
-  } skipped.`;
+  return `${pluralize(skipped, "log line")} could not be read and ${skipped === 1 ? "was" : "were"} skipped.`;
 }
 
 /**

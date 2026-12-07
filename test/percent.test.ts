@@ -5,3 +5,8 @@ test("formats a share as a percentage", () => {
   expect(percent(1, 4)).toBe("25%");
   expect(percent(1, 3)).toBe("33%");
 });
+
+test("a zero total gives 0% instead of NaN% or Infinity%", () => {
+  expect(percent(0, 0)).toBe("0%");
+  expect(percent(3, 0)).toBe("0%");
+});

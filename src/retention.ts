@@ -10,8 +10,12 @@ function canonicalMs(ts: string): number | undefined {
 
 /**
  * Takes the same inputs as `isArchived`: this id's latest archive ts
- * (`latestArchiveTimestamps`) and its last event ts. A Session with any
- * activity after its archive is no longer archived, so it never expires.
+ * (`latestArchiveTimestamps`) and its `lastEventTs` from
+ * `closedOutSessionIndex(..., readTouchedTimestamps(home))` — the one that
+ * already folds in the `.touched` time, as the board does. A raw event ts
+ * misses tool calls, which write no Event, and would expire a resumed
+ * Session. A Session with any activity after its archive is no longer
+ * archived, so it never expires.
  *
  * Times are compared as parsed instants, never as strings, and only in the
  * exact `toISOString()` form every writer uses. Any other form, on either

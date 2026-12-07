@@ -22,6 +22,18 @@ describe("isExpired", () => {
     expect(isExpired(archivedAt, undefined, at(ARCHIVE_RETENTION_MS + 1))).toBe(true);
   });
 
+  test("an event 1ms after the archive is a resume and keeps the record", () => {
+    expect(isExpired(archivedAt, at(1).toISOString(), at(30 * DAY))).toBe(false);
+  });
+
+  test("an event 1ms before the archive does not stop it expiring", () => {
+    expect(isExpired(archivedAt, at(-1).toISOString(), at(30 * DAY))).toBe(true);
+  });
+
+  test("an event in the same millisecond as the archive is not a resume", () => {
+    expect(isExpired(archivedAt, archivedAt, at(30 * DAY))).toBe(true);
+  });
+
   test("a Session resumed after its archive never expires", () => {
     const resumed = at(3 * DAY).toISOString();
     expect(isExpired(archivedAt, resumed, at(8 * DAY))).toBe(false);
@@ -35,7 +47,7 @@ describe("isExpired", () => {
 describe("isExpired keeps the record whenever a time is not canonical", () => {
   const now = at(30 * DAY);
 
-  test("an event with milliseconds after an archive without them is a resume", () => {
+  test("an archive time without milliseconds keeps the record", () => {
     expect(isExpired("2026-01-01T00:00:00Z", "2026-01-01T00:00:00.500Z", now)).toBe(false);
   });
 

@@ -202,6 +202,15 @@ describe("review", () => {
   test("the shipped Template takes {{task}} and no other variable", () => {
     expect(() => fillTemplate(readFileSync(TEMPLATE_PATH, "utf8"), "X")).not.toThrow();
   });
+
+  // Crisol's Preamble asks for a `CRISOL-STOP: parked` line from an agent "parked on a decision
+  // only a human can make", which is what an ESCALATED review looks like. A parked Run runs no
+  // Gate, so its fixes are unverified and the review is never posted.
+  test("the shipped Template overrides the Preamble's Stop line and never tells the agent to stop", () => {
+    const template = readFileSync(TEMPLATE_PATH, "utf8").replace(/\s+/g, " ");
+    expect(template).toContain("Never end your Final message with a `CRISOL-STOP:` line");
+    expect(template.replaceAll("CRISOL-STOP", "")).not.toMatch(/\bstop\b/i);
+  });
 });
 
 describe("review.ts", () => {

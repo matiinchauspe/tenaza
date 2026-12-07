@@ -40,4 +40,10 @@ describe("slugify", () => {
     expect(slugify("  --- ")).toBe("");
     expect(slugify("東京")).toBe("");
   });
+
+  test("NFKD spells out compatibility symbols and fullwidth text", () => {
+    expect(slugify("x² + y³")).toBe("x2-y3");
+    expect(slugify("½ cup")).toBe("1-2-cup");
+    expect(slugify("Ｆｕｌｌ１ ﬁle")).toBe("full1-file");
+  });
 });

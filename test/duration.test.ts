@@ -21,4 +21,9 @@ describe("formatDuration", () => {
     expect(formatDuration(65_000)).toBe("1m 5s");
     expect(formatDuration(3_600_000)).toBe("60m 0s");
   });
+
+  test("a negative duration clamps to 0s", () => {
+    expect(formatDuration(-500)).toBe("0s");
+    expect(formatDuration(-65_000)).toBe("0s");
+  });
 });

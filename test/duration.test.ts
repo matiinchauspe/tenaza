@@ -26,4 +26,10 @@ describe("formatDuration", () => {
     expect(formatDuration(-500)).toBe("0s");
     expect(formatDuration(-65_000)).toBe("0s");
   });
+
+  test("a non-finite duration prints the no-value marker", () => {
+    expect(formatDuration(Number.NaN)).toBe("—");
+    expect(formatDuration(Number.POSITIVE_INFINITY)).toBe("—");
+    expect(formatDuration(Number.NEGATIVE_INFINITY)).toBe("—");
+  });
 });

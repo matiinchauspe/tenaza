@@ -11,3 +11,8 @@ test("uses the given plural for a noun that does not take an s", () => {
   expect(pluralize(1, "entry", "entries")).toBe("1 entry");
   expect(pluralize(2, "entry", "entries")).toBe("2 entries");
 });
+
+test("prints a count that is not a whole number of zero or more as is, with the plural", () => {
+  expect(pluralize(-1, "file")).toBe("-1 files");
+  expect(pluralize(1.5, "file")).toBe("1.5 files");
+});

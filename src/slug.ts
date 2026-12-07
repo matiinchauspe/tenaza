@@ -12,7 +12,12 @@ const FOLD: Record<string, string> = {
   ı: "i",
 };
 
-/** Turns a title into a URL slug like `hello-world`. */
+/**
+ * Turns a title into a URL slug like `hello-world`: lowercase ASCII letters
+ * and digits joined by single dashes, with accents folded away. A title with
+ * no Latin letter or digit (`""`, `"---"`, `"東京"`) gives `""`, so a caller
+ * that needs a non-empty slug must handle that case itself.
+ */
 export function slugify(title: string): string {
   return title
     .normalize("NFKD")

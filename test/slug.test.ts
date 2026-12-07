@@ -34,4 +34,10 @@ describe("slugify", () => {
     expect(slugify("it\u2019s")).toBe("its");
     expect(slugify("a\u00adb\u200bc")).toBe("abc");
   });
+
+  test("returns an empty slug when nothing Latin is left", () => {
+    expect(slugify("")).toBe("");
+    expect(slugify("  --- ")).toBe("");
+    expect(slugify("東京")).toBe("");
+  });
 });

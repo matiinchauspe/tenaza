@@ -6,3 +6,7 @@ test("mean, median and max of a plain list", () => {
   expect(median([3, 1, 2])).toBe(2);
   expect(maxOf([1, 5, 3])).toBe(5);
 });
+
+test("median of an even count averages the two middle values", () => {
+  expect(median([4, 1, 3, 2])).toBe(2.5);
+});

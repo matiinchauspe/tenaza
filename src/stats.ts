@@ -6,7 +6,9 @@ export function mean(values: number[]): number {
 /** Middle value of `values`, the average of the two middle ones for an even count. */
 export function median(values: number[]): number {
   const sorted = values.sort((a, b) => a - b);
-  return sorted[Math.floor(sorted.length / 2)]!;
+  const middle = Math.floor(sorted.length / 2);
+  if (sorted.length % 2 === 0) return (sorted[middle - 1]! + sorted[middle]!) / 2;
+  return sorted[middle]!;
 }
 
 /** Largest value of `values`; `0` for an empty list. */

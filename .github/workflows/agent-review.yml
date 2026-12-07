@@ -10,6 +10,8 @@ on:
 permissions:
   contents: read
   checks: read
+  pull-requests: read
+  issues: read
 
 # Other labels get a unique group so they never queue behind a review. Never
 # cancel a run: it may have pushed commits.
@@ -21,14 +23,15 @@ jobs:
   review:
     if: github.event.label.name == 'agent:review'
     runs-on: ubuntu-latest
-    # Must stay above Crisol's --timeout, so its ceiling fires first and the
-    # `always()` steps below still run.
-    timeout-minutes: 45
+    # Must stay above the check wait plus review.ts's two Crisol --timeouts, so
+    # Crisol's ceiling fires first and the `always()` steps below still run.
+    timeout-minutes: 60
 
     env:
       GH_REPO: ${{ github.repository }}
       PR_NUMBER: ${{ github.event.pull_request.number }}
       BRANCH: ${{ github.event.pull_request.head.ref }}
+      BASE_REF: ${{ github.event.pull_request.base.ref }}
       CHECK_NAME: Test and typecheck
       RUN_URL: https://github.com/${{ github.repository }}/actions/runs/${{ github.run_id }}
 
@@ -96,10 +99,81 @@ jobs:
             sleep 20
           done
 
-      - name: Review the pull request
+      - name: Prefetch the review inputs
+        # The agent step gets no GitHub token, so everything it reads is fetched here.
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
-          printf '%s\n' "review not built yet" > "$RUNNER_TEMP/failure_reason.txt"
-          exit 1
+          set -euo pipefail
+          inputs="$RUNNER_TEMP/review-inputs"
+          mkdir -p "$inputs"
+          or_none() { [ -s "$1" ] || printf '%s\n' "$2" > "$1"; }
+
+          git diff --no-color "origin/$BASE_REF...$HEAD_SHA" > "$inputs/diff.patch"
+          or_none "$inputs/diff.patch" "the pull request changes nothing"
+
+          gh pr view "$PR_NUMBER" --json body --jq .body > "$inputs/pr-body.md"
+          or_none "$inputs/pr-body.md" "the pull request has no body"
+
+          ticket=$(grep -oiE '\b(closes|fixes|resolves) #[0-9]+' "$inputs/pr-body.md" | head -n1 | grep -oE '[0-9]+' || true)
+          if [ -n "$ticket" ]; then
+            gh issue view "$ticket" --json title,body --jq '"# \(.title)\n\n\(.body)"' > "$inputs/ticket.md" \
+              || printf 'ticket #%s could not be read; no spec available\n' "$ticket" > "$inputs/ticket.md"
+          else
+            echo "no spec available" > "$inputs/ticket.md"
+          fi
+
+          gh api --paginate "repos/$GH_REPO/issues/$PR_NUMBER/comments" \
+            --jq '.[] | "### \(.user.login)\n\n\(.body)\n"' > "$inputs/comments.md"
+          or_none "$inputs/comments.md" "no comments"
+
+          # shellcheck disable=SC2016 # the $-names below are GraphQL variables
+          gh api graphql -F owner="${GH_REPO%/*}" -F name="${GH_REPO#*/}" -F number="$PR_NUMBER" -f query='
+            query($owner: String!, $name: String!, $number: Int!) {
+              repository(owner: $owner, name: $name) {
+                pullRequest(number: $number) {
+                  reviews(first: 100) { nodes { author { login } state body } }
+                  reviewThreads(first: 100) {
+                    nodes { path line isResolved comments(first: 50) { nodes { author { login } body } } }
+                  }
+                }
+              }
+            }' --jq '.data.repository.pullRequest
+              | ([.reviews.nodes[] | select(.body != "") | "### Review by \(.author.login // "ghost") (\(.state))\n\n\(.body)\n"]
+                + [.reviewThreads.nodes[] | "### Thread on \(.path):\(.line // "outdated")\(if .isResolved then " (resolved)" else "" end)\n\n"
+                  + ([.comments.nodes[] | "**\(.author.login // "ghost")**: \(.body)"] | join("\n\n")) + "\n"])
+              | join("\n")' > "$inputs/review-threads.md"
+          or_none "$inputs/review-threads.md" "no reviews or review threads"
+
+      - name: Set up Bun
+        uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: latest
+
+      - name: Install Claude Code and Crisol
+        env:
+          GH_TOKEN: ${{ github.token }}
+          # Crisol has no Linux release yet, so it is built from the pinned commit.
+          CRISOL_SHA: 7b3fe70b2804d1f36bc2412addf5591a080e5897
+        run: |
+          set -euo pipefail
+          npm install -g @anthropic-ai/claude-code
+          src="$RUNNER_TEMP/crisol-src"
+          git clone -q https://github.com/matiinchauspe/crisol.git "$src"
+          git -C "$src" checkout -q "$CRISOL_SHA"
+          (cd "$src" && bun install --frozen-lockfile && bun run build:linux)
+          mkdir -p "$RUNNER_TEMP/bin"
+          install -m 755 "$src/dist/crisol-linux-x64" "$RUNNER_TEMP/bin/crisol"
+          echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
+          bot_id=$(gh api "users/fragua-bot%5Bbot%5D" --jq .id)
+          git config --global user.name "fragua-bot[bot]"
+          git config --global user.email "${bot_id}+fragua-bot[bot]@users.noreply.github.com"
+
+      - name: Review the pull request
+        id: review
+        env:
+          CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+        run: bun .crisol/agent-workflows/review/review.ts --inputs "$RUNNER_TEMP/review-inputs" --out "$RUNNER_TEMP"
 
       - name: Mint the publish token
         # Minted after the agent step so the agent never has this token.
@@ -109,7 +183,48 @@ jobs:
         with:
           app-id: ${{ secrets.FACTORY_APP_ID }}
           private-key: ${{ secrets.FACTORY_APP_PRIVATE_KEY }}
+          permission-contents: write
           permission-pull-requests: write
+
+      - name: Push the fixes with a lease
+        # The lease is the sha the review started from, so a human push made
+        # during the run always wins. Pushed with the App token, CI re-runs.
+        env:
+          GH_TOKEN: ${{ steps.publish-token.outputs.token }}
+        run: |
+          set -euo pipefail
+          tip=$(cat "$RUNNER_TEMP/green-prefix.txt")
+          if [ "$tip" = "$HEAD_SHA" ]; then
+            echo "The review made no fix; nothing to push."
+            exit 0
+          fi
+          auth=$(printf 'x-access-token:%s' "$GH_TOKEN" | base64 -w0)
+          echo "::add-mask::$auth"
+          if ! git -c core.hooksPath=/dev/null -c "http.https://github.com/.extraheader=AUTHORIZATION: basic $auth" \
+              push --force-with-lease="refs/heads/$BRANCH:$HEAD_SHA" \
+              "https://github.com/$GH_REPO.git" "$tip:refs/heads/$BRANCH"; then
+            printf '%s\n' "Branch advanced during review run" > "$RUNNER_TEMP/failure_reason.txt"
+            exit 1
+          fi
+
+      - name: Post the review
+        env:
+          GH_TOKEN: ${{ steps.publish-token.outputs.token }}
+        run: |
+          set -euo pipefail
+          if ! gh api -X POST "repos/$GH_REPO/pulls/$PR_NUMBER/reviews" --input "$RUNNER_TEMP/review-request.json" --silent; then
+            printf '%s\n' "GitHub refused the review; the fixes, if any, are pushed" > "$RUNNER_TEMP/failure_reason.txt"
+            exit 1
+          fi
+
+      - name: Ask for a human on ESCALATED
+        env:
+          GH_TOKEN: ${{ steps.publish-token.outputs.token }}
+        run: |
+          set -euo pipefail
+          if [ "$(cat "$RUNNER_TEMP/verdict.txt")" = "ESCALATED" ]; then
+            gh api -X POST "repos/$GH_REPO/issues/$PR_NUMBER/labels" -f 'labels[]=needs-a-human' --silent
+          fi
 
       - name: Mark blocked and say why
         if: failure() && steps.publish-token.outcome == 'success'

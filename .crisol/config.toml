@@ -1,1 +1,1 @@
-gates = ["bun run typecheck", "bun run test"]
+gates = ["bun run typecheck", "bun run test", "test \"$(git rev-list --count HEAD)\" -le 287"]

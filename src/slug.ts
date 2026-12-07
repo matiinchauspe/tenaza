@@ -18,6 +18,7 @@ export function slugify(title: string): string {
     .normalize("NFKD")
     .replace(/\p{M}/gu, "")
     .toLowerCase()
+    .replace(/['\u2018\u2019\p{Cf}]/gu, "")
     .replace(/[ßæøœłđðþħı]/g, (letter) => FOLD[letter] ?? letter)
     .replace(/[^a-z0-9]+/g, "-")
     .replace(/^-+|-+$/g, "");

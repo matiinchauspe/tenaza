@@ -28,4 +28,10 @@ describe("slugify", () => {
     expect(slugify("Æsir Øresund Œuvre")).toBe("aesir-oresund-oeuvre");
     expect(slugify("Łódź Đorđe þorn")).toBe("lodz-dorde-thorn");
   });
+
+  test("drops apostrophes and invisible characters inside a word", () => {
+    expect(slugify("Don't stop")).toBe("dont-stop");
+    expect(slugify("it\u2019s")).toBe("its");
+    expect(slugify("a\u00adb\u200bc")).toBe("abc");
+  });
 });

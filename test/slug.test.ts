@@ -7,9 +7,14 @@ describe("slugify", () => {
   });
 
   test("replaces punctuation and URL-reserved characters", () => {
-    expect(slugify("Hello, World!")).toBe("hello-world-");
+    expect(slugify("Hello, World!")).toBe("hello-world");
     expect(slugify("a/b?c#d")).toBe("a-b-c-d");
-    expect(slugify("../etc")).toBe("-etc");
+    expect(slugify("../etc")).toBe("etc");
     expect(slugify("Tab\tSep\nLine")).toBe("tab-sep-line");
+  });
+
+  test("collapses repeated separators and trims both ends", () => {
+    expect(slugify("  Hello   World ")).toBe("hello-world");
+    expect(slugify("foo-- bar")).toBe("foo-bar");
   });
 });

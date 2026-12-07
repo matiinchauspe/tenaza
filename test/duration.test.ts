@@ -19,6 +19,8 @@ describe("formatDuration", () => {
   test("a minute or more shows minutes and seconds", () => {
     expect(formatDuration(60_000)).toBe("1m 0s");
     expect(formatDuration(65_000)).toBe("1m 5s");
+    expect(formatDuration(65_999)).toBe("1m 5s");
+    expect(formatDuration(119_999)).toBe("1m 59s");
     expect(formatDuration(3_600_000)).toBe("60m 0s");
   });
 

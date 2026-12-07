@@ -44,8 +44,7 @@
 # nothing left to tell that apart from a deliberate one.
 
 [[rule]]
-# Yunque's PR-merge seam (skills/_shared/execution-convention.md): landing a
-# PR is reserved for the human.
+# Yunque's PR-merge seam: landing a PR is reserved for the human.
 match = "gh pr merge"
 effect = "human"
 

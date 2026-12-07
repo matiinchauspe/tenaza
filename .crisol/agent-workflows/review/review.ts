@@ -1,9 +1,12 @@
 #!/usr/bin/env bun
-import { mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import { mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { parseArgs } from "node:util";
 import { commentableLines, partitionByDiff } from "./diff-lines";
+import { createGateRunner, readGates } from "./gate-runner";
 import { deriveVerdict, EXTRACTION_REQUEST, parseExtraction } from "./findings";
+import { describeWalk, walkGreenPrefix } from "./green-prefix";
+import type { Commit } from "./green-prefix";
 import { buildReviewRequest, readYunqueSha, reviewBody } from "./review-request";
 import { fillTemplate } from "./template";
 
@@ -12,6 +15,12 @@ const MODEL = "opus";
 const MAX_ITERATIONS = 2;
 const RUN_TIMEOUT_MINUTES = 30;
 const EXTRACT_TIMEOUT_MINUTES = 5;
+const INSTALL = ["bun install --frozen-lockfile"];
+const GATE_TIMEOUT_MINUTES = 10;
+const WALK_BUDGET_MINUTES = 20;
+
+// Files the workflow reads. A stale one from an earlier call would read as this run's outcome.
+const OUTPUTS = ["review-request.json", "verdict.txt", "green-prefix.txt", "failure_reason.txt"];
 
 export const TEMPLATE_PATH = path.join(import.meta.dir, "prompt.md");
 
@@ -30,6 +39,7 @@ export interface ReviewOptions {
   env: Record<string, string | undefined>;
   cwd: string;
   templatePath?: string;
+  install?: string[];
 }
 
 function git(cwd: string, args: string[]): string {
@@ -82,6 +92,44 @@ function outcomeReason(result: RunResult): string {
   return `the Crisol Run ended ${result.status}${result.reason ? `: ${result.reason}` : ""}`;
 }
 
+function commitsAbove(cwd: string, base: string, tip: string): Commit[] {
+  return git(cwd, ["rev-list", "--reverse", "--topo-order", "--format=%H%x09%s", "--no-commit-header", `${base}..${tip}`])
+    .split("\n")
+    .filter((line) => line !== "")
+    .map((line) => {
+      const [sha, ...subject] = line.split("\t");
+      return { sha: sha!, subject: subject.join("\t") };
+    });
+}
+
+/** A Run that did not converge may still hold good fixes: the Gates only judged its last state. */
+async function keepGreenPrefix(options: ReviewOptions, run: RunResult, headSha: string): Promise<Error> {
+  const { cwd, env, outDir } = options;
+  const reason = outcomeReason(run);
+  if (!run.fetchBack) return new Error(`${reason}; its branch did not come back, so no fix is kept`);
+
+  const config = Bun.spawnSync(["git", "show", `${headSha}:.crisol/config.toml`], { cwd, stdout: "pipe", stderr: "pipe" });
+  // Read from the base, as Crisol does: a commit of the agent's must not pick its own Gates.
+  const gates = config.exitCode === 0 ? readGates(config.stdout.toString()) : [];
+  const runner = createGateRunner({
+    cwd,
+    headSha,
+    install: options.install ?? INSTALL,
+    gates,
+    env: Object.fromEntries(["PATH", "HOME", "CI", "LANG", "TMPDIR"].flatMap((k) => (env[k] === undefined ? [] : [[k, env[k]!]]))),
+    gateTimeoutMs: GATE_TIMEOUT_MINUTES * 60_000,
+    budgetMs: WALK_BUDGET_MINUTES * 60_000,
+  });
+  try {
+    const walk = await walkGreenPrefix(commitsAbove(cwd, headSha, run.branch), runner.check);
+    const last = walk.pushed.at(-1);
+    if (last !== undefined) writeFileSync(path.join(outDir, "green-prefix.txt"), `${last.sha}\n`);
+    return new Error([reason, describeWalk(walk)].filter((part) => part !== "").join("\n\n"));
+  } finally {
+    runner.dispose();
+  }
+}
+
 async function runReview(options: ReviewOptions): Promise<void> {
   const { env, cwd, outDir } = options;
   const pr = required(env, "PR_NUMBER");
@@ -106,9 +154,24 @@ async function runReview(options: ReviewOptions): Promise<void> {
     ["--file", taskFile, ...contexts, "--base", headSha, "--max-iterations", String(MAX_ITERATIONS)],
     RUN_TIMEOUT_MINUTES,
   );
+  if (run.status === "not-converged") throw await keepGreenPrefix(options, run, headSha);
   if (run.status !== "verified") throw new Error(outcomeReason(run));
   if (!run.fetchBack) throw new Error(`Fetch-back did not bring \`${run.branch}\` into the checkout`);
 
+  // Pushed before the extraction pass: the Gates passed on the tip, whatever the review text turns out to be.
+  const tip = git(cwd, ["rev-parse", `${run.branch}^{commit}`]).trim();
+  writeFileSync(path.join(outDir, "green-prefix.txt"), `${tip}\n`);
+  try {
+    await extractAndWrite(options, run, tip);
+  } catch (error) {
+    const pushed = describeWalk({ pushed: commitsAbove(cwd, headSha, tip), dropped: [] });
+    throw new Error([error instanceof Error ? error.message : String(error), pushed].filter((part) => part !== "").join("\n\n"));
+  }
+}
+
+async function extractAndWrite(options: ReviewOptions, run: RunResult, tip: string): Promise<void> {
+  const { cwd, outDir } = options;
+  const baseRef = required(options.env, "BASE_REF");
   const requestFile = path.join(outDir, "extract.md");
   writeFileSync(requestFile, EXTRACTION_REQUEST);
   const extracted = await crisolRun(options, ["--continue", run.branch, "--file", requestFile, "--extract"], EXTRACT_TIMEOUT_MINUTES);
@@ -116,7 +179,6 @@ async function runReview(options: ReviewOptions): Promise<void> {
   if (!parsed.ok) throw new Error(parsed.reason);
   const { extraction } = parsed;
 
-  const tip = git(cwd, ["rev-parse", `${run.branch}^{commit}`]).trim();
   const diff = git(cwd, ["-c", "core.quotePath=false", "diff", "--no-color", "--no-ext-diff", `origin/${baseRef}...${tip}`]);
   const { inline, dropped } = partitionByDiff(extraction.findings, commentableLines(diff));
   const { verdict, mismatch } = deriveVerdict(extraction);
@@ -125,12 +187,12 @@ async function runReview(options: ReviewOptions): Promise<void> {
 
   writeFileSync(path.join(outDir, "review-request.json"), JSON.stringify(buildReviewRequest({ commitId: tip, body, inline })));
   writeFileSync(path.join(outDir, "verdict.txt"), `${verdict}\n`);
-  writeFileSync(path.join(outDir, "green-prefix.txt"), `${tip}\n`);
 }
 
 /** Nothing here calls GitHub; the workflow publishes the outputs. */
 export async function review(options: ReviewOptions): Promise<number> {
   mkdirSync(options.outDir, { recursive: true });
+  for (const name of OUTPUTS) rmSync(path.join(options.outDir, name), { force: true });
   try {
     await runReview(options);
     return 0;

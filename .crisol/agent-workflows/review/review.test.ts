@@ -26,13 +26,16 @@ if (args.includes("--extract")) {
   console.log(JSON.stringify({ ...result, status: "verified", finalMessage: readFileSync(process.env.FAKE_EXTRACTION, "utf8") }));
 } else {
   const status = process.env.FAKE_STATUS ?? "verified";
-  if (status === "verified") {
-    git("checkout", "-q", "-b", "crisol/r1");
-    await Bun.write("src.txt", "one\\nTWO fixed\\nthree\\n");
-    git("commit", "-qam", "fix: two");
-    git("checkout", "-q", "-");
+  if (process.env.FAKE_CRASH) process.exit(1);
+  const fixes = JSON.parse(process.env.FAKE_FIXES ?? '["one\\\\nTWO fixed\\\\nthree\\\\n"]');
+  git("checkout", "-q", "-b", "crisol/r1");
+  for (const [i, content] of fixes.entries()) {
+    await Bun.write("src.txt", content);
+    if (process.env.FAKE_WEAKEN) await Bun.write(".crisol/config.toml", "gates = []\\n");
+    git("commit", "-qam", "fix: " + (i + 1));
   }
-  console.log(JSON.stringify({ ...result, status, reason: process.env.FAKE_REASON }));
+  git("checkout", "-q", "-");
+  console.log(JSON.stringify({ ...result, status, reason: process.env.FAKE_REASON, finalMessage: process.env.FAKE_FINAL, fetchBack: process.env.FAKE_NO_FETCH_BACK ? false : true }));
 }
 `;
 
@@ -61,6 +64,8 @@ beforeEach(() => {
   mkdirSync(path.join(repo, ".fragua"));
   writeFileSync(path.join(repo, ".fragua/lock"), `yunque@${YUNQUE_SHA}\nyun-review-work\n`);
   writeFileSync(path.join(repo, "src.txt"), "one\ntwo\n");
+  mkdirSync(path.join(repo, ".crisol"));
+  writeFileSync(path.join(repo, ".crisol/config.toml"), 'gates = ["! grep -q BROKEN src.txt"]\n');
   sh(repo, "add", ".");
   sh(repo, "commit", "-qm", "base");
   sh(repo, "push", "-q", "origin", "main");
@@ -96,7 +101,7 @@ afterEach(() => rmSync(root, { recursive: true, force: true }));
 const plant = (value: unknown) => writeFileSync(extraction, `Review done.\n<output>${JSON.stringify(value)}</output>`);
 const calls = (): string[][] => (existsSync(log) ? readFileSync(log, "utf8").trim().split("\n").map((l) => JSON.parse(l)) : []);
 const output = (name: string) => readFileSync(path.join(out, name), "utf8");
-const run = (over: Partial<Parameters<typeof review>[0]> = {}) => review({ inputsDir: inputs, outDir: out, env, cwd: repo, ...over });
+const run = (over: Partial<Parameters<typeof review>[0]> = {}) => review({ inputsDir: inputs, outDir: out, env, cwd: repo, install: [], ...over });
 
 describe("review", () => {
   test("a verified Run yields a COMMENT review on the fixed tip, inline findings on the diff and the rest in the body", async () => {
@@ -210,6 +215,145 @@ describe("review", () => {
     const template = readFileSync(TEMPLATE_PATH, "utf8").replace(/\s+/g, " ");
     expect(template).toContain("Never end your Final message with a `CRISOL-STOP:` line");
     expect(template.replaceAll("CRISOL-STOP", "")).not.toMatch(/\bstop\b/i);
+  });
+});
+
+const GOOD = (n: number) => `one\ntwo\nfix ${n}\n`;
+const BAD = "one\ntwo\nBROKEN\n";
+const fixes = (...contents: string[]) => (env.FAKE_FIXES = JSON.stringify(contents));
+const reason = () => output("failure_reason.txt");
+const noReview = () => {
+  expect(existsSync(path.join(out, "review-request.json"))).toBe(false);
+  expect(existsSync(path.join(out, "verdict.txt"))).toBe(false);
+};
+
+describe("review, when the Run does not verify", () => {
+  test("not-converged keeps the green prefix, drops the commit that breaks a Gate, and posts no review", async () => {
+    env.FAKE_STATUS = "not-converged";
+    env.FAKE_REASON = "Gates still red after 2 iterations";
+    fixes(GOOD(1), GOOD(2), BAD);
+
+    expect(await run()).toBe(1);
+
+    const [first, second, third] = sh(repo, "rev-list", "--reverse", `${env.HEAD_SHA}..crisol/r1`).split("\n");
+    expect(output("green-prefix.txt")).toBe(`${second}\n`);
+    const text = reason();
+    expect(text).toStartWith("the Crisol Run ended not-converged: Gates still red after 2 iterations");
+    expect(text).toContain(`- \`${first!.slice(0, 7)}\` fix: 1`);
+    expect(text).toContain(`- \`${second!.slice(0, 7)}\` fix: 2`);
+    expect(text).toContain(`- \`${third!.slice(0, 7)}\` fix: 3 (\`! grep -q BROKEN src.txt\` failed)`);
+    expect(text.indexOf("Pushed")).toBeLessThan(text.indexOf("Dropped"));
+    noReview();
+    expect(calls()).toHaveLength(1);
+  });
+
+  test("a commit after a dropped one is dropped too, even when it is green again", async () => {
+    env.FAKE_STATUS = "not-converged";
+    fixes(GOOD(1), BAD, GOOD(3));
+
+    expect(await run()).toBe(1);
+
+    const [first] = sh(repo, "rev-list", "--reverse", `${env.HEAD_SHA}..crisol/r1`).split("\n");
+    expect(output("green-prefix.txt")).toBe(`${first}\n`);
+    expect(reason()).toContain("which was dropped)");
+  });
+
+  test("not-converged with no green commit pushes nothing", async () => {
+    env.FAKE_STATUS = "not-converged";
+    fixes(BAD);
+
+    expect(await run()).toBe(1);
+
+    expect(existsSync(path.join(out, "green-prefix.txt"))).toBe(false);
+    expect(reason()).toContain("No fix was pushed.");
+  });
+
+  test("the walk judges a commit by the Gates of the base, even when the commit empties them", async () => {
+    env.FAKE_STATUS = "not-converged";
+    env.FAKE_WEAKEN = "1";
+    fixes(BAD);
+
+    expect(await run()).toBe(1);
+
+    expect(existsSync(path.join(out, "green-prefix.txt"))).toBe(false);
+    expect(reason()).toContain("failed)");
+  });
+
+  test("the walk leaves the checkout on its own branch and removes its worktree", async () => {
+    env.FAKE_STATUS = "not-converged";
+    fixes(GOOD(1), BAD);
+    await run();
+    expect(sh(repo, "branch", "--show-current")).toBe("feature");
+    expect(sh(repo, "worktree", "list").split("\n")).toHaveLength(1);
+  });
+
+  test("not-converged whose branch never came back keeps no fix", async () => {
+    env.FAKE_STATUS = "not-converged";
+    env.FAKE_NO_FETCH_BACK = "1";
+    expect(await run()).toBe(1);
+    expect(reason()).toContain("no fix is kept");
+    expect(existsSync(path.join(out, "green-prefix.txt"))).toBe(false);
+  });
+
+  test("parked fails with the agent's Final message as the reason, and pushes nothing", async () => {
+    env.FAKE_STATUS = "parked";
+    env.FAKE_FINAL = "Which retention do you want?\nCRISOL-STOP: parked";
+    fixes(GOOD(1));
+
+    expect(await run()).toBe(1);
+
+    expect(reason()).toBe("the agent parked the Run: Which retention do you want?\nCRISOL-STOP: parked\n");
+    expect(existsSync(path.join(out, "green-prefix.txt"))).toBe(false);
+    noReview();
+    expect(calls()).toHaveLength(1);
+  });
+
+  test.each([
+    ["unverified", "no Gate ran", "the Crisol Run ended unverified: no Gate ran\n"],
+    ["checkpoint", "context is deep", "the Crisol Run ended checkpoint: context is deep\n"],
+  ])("%s fails with its reason, pushes nothing and posts no review", async (status, why, expected) => {
+    env.FAKE_STATUS = status;
+    env.FAKE_REASON = why;
+    fixes(GOOD(1));
+
+    expect(await run()).toBe(1);
+
+    expect(reason()).toBe(expected);
+    expect(existsSync(path.join(out, "green-prefix.txt"))).toBe(false);
+    noReview();
+  });
+
+  test("an error, a Crisol that prints no Run result, fails with that and pushes nothing", async () => {
+    env.FAKE_CRASH = "1";
+    expect(await run()).toBe(1);
+    expect(reason()).toContain("printed no Run result");
+    expect(existsSync(path.join(out, "green-prefix.txt"))).toBe(false);
+    noReview();
+  });
+
+  test("a verified Run whose extraction fails still names the fixes already pushed", async () => {
+    writeFileSync(extraction, "no block here");
+    fixes(GOOD(1), GOOD(2));
+
+    expect(await run()).toBe(1);
+
+    const tip = sh(repo, "rev-parse", "crisol/r1");
+    expect(output("green-prefix.txt")).toBe(`${tip}\n`);
+    expect(reason()).toContain("no <output> block");
+    expect(reason()).toContain("Pushed to the branch");
+    expect(reason()).toContain("fix: 2");
+    noReview();
+  });
+
+  test("outputs left by an earlier call never read as this one's", async () => {
+    mkdirSync(out, { recursive: true });
+    for (const name of ["green-prefix.txt", "verdict.txt", "review-request.json"]) writeFileSync(path.join(out, name), "stale");
+    env.FAKE_STATUS = "unverified";
+
+    expect(await run()).toBe(1);
+
+    expect(existsSync(path.join(out, "green-prefix.txt"))).toBe(false);
+    noReview();
   });
 });
 

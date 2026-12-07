@@ -28,4 +28,10 @@ describe("clamp", () => {
     expect(clamp(5, 10, 0)).toBe(0);
     expect(clamp(-100, 10, 0)).toBe(0);
   });
+
+  test("NaN passes through", () => {
+    expect(clamp(Number.NaN, 0, 10)).toBeNaN();
+    expect(clamp(5, Number.NaN, 10)).toBeNaN();
+    expect(clamp(5, 0, Number.NaN)).toBeNaN();
+  });
 });

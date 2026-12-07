@@ -1,6 +1,26 @@
-import { expect, test } from "bun:test";
+import { describe, expect, test } from "bun:test";
 import { clamp } from "../src/clamp";
 
-test("limits a value to the range", () => {
-  expect(clamp(15, 0, 10)).toBe(10);
+describe("clamp", () => {
+  test("a value above max returns max", () => {
+    expect(clamp(15, 0, 10)).toBe(10);
+  });
+
+  test("a value below min returns min", () => {
+    expect(clamp(-5, 0, 10)).toBe(0);
+  });
+
+  test("a value inside the range is returned unchanged", () => {
+    expect(clamp(7, 0, 10)).toBe(7);
+  });
+
+  test("the bounds are inclusive", () => {
+    expect(clamp(0, 0, 10)).toBe(0);
+    expect(clamp(10, 0, 10)).toBe(10);
+  });
+
+  test("min === max returns that value", () => {
+    expect(clamp(3, 5, 5)).toBe(5);
+    expect(clamp(9, 5, 5)).toBe(5);
+  });
 });

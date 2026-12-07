@@ -1,13 +1,8 @@
 {
   "compilerOptions": {
-    // Environment setup & latest features
-    // DOM-free: this is the server's own tsconfig (the `tenaza` binary has
-    // no DOM globals at all). The React client (src/ui, test/ui) gets its
-    // OWN tsconfig (tsconfig.ui.json) with DOM/DOM.Iterable added — split
-    // out (ticket 08 fix) instead of widening this one, so a server file
-    // that accidentally references a DOM global is still caught at
-    // compile time instead of only failing at runtime the first time it's
-    // hit.
+    // DOM-free, because the `tenaza` binary has no DOM globals: a server file
+    // that references one fails here, not at runtime. The React client gets
+    // DOM back from tsconfig.ui.json.
     "lib": ["ESNext"],
     "target": "ESNext",
     "module": "Preserve",
@@ -16,27 +11,23 @@
     "allowJs": true,
     "types": ["bun"],
 
-    // Bundler mode
     "moduleResolution": "bundler",
     "allowImportingTsExtensions": true,
     "verbatimModuleSyntax": true,
     "noEmit": true,
 
-    // Best practices
     "strict": true,
     "skipLibCheck": true,
     "noFallthroughCasesInSwitch": true,
     "noUncheckedIndexedAccess": true,
     "noImplicitOverride": true,
 
-    // Some stricter flags (disabled by default)
     "noUnusedLocals": false,
     "noUnusedParameters": false,
     "noPropertyAccessFromIndexSignature": false
   },
-  // The React client is DOM-y and lives under its own tsconfig
-  // (tsconfig.ui.json, which extends this one and adds DOM back) — this
-  // server config never type-checks it, and the UI config never type-checks
-  // this server. `bun run typecheck` runs both.
+  // `**/*` skips dot-directories, so the task scripts under .crisol/ are
+  // named. The React client is checked by tsconfig.ui.json alone.
+  "include": ["**/*", ".crisol/**/*"],
   "exclude": ["node_modules", "dist", "src/ui", "test/ui"]
 }

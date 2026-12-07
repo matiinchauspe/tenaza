@@ -7,7 +7,7 @@
   },
   "scripts": {
     "typecheck": "bun check && bun check -p tsconfig.ui.json",
-    "test": "bun test",
+    "test": "bun test . ./.crisol",
     "build": "bun build ./src/cli.ts --compile --outfile dist/tenaza"
   },
   "devDependencies": {

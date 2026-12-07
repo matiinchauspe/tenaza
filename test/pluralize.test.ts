@@ -1,0 +1,8 @@
+import { expect, test } from "bun:test";
+import { pluralize } from "../src/pluralize";
+
+test("adds an s unless the count is one", () => {
+  expect(pluralize(1, "file")).toBe("1 file");
+  expect(pluralize(0, "file")).toBe("0 files");
+  expect(pluralize(2, "file")).toBe("2 files");
+});

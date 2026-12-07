@@ -23,4 +23,9 @@ describe("clamp", () => {
     expect(clamp(3, 5, 5)).toBe(5);
     expect(clamp(9, 5, 5)).toBe(5);
   });
+
+  test("when min > max, max wins", () => {
+    expect(clamp(5, 10, 0)).toBe(0);
+    expect(clamp(-100, 10, 0)).toBe(0);
+  });
 });

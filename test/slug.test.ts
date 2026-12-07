@@ -1,6 +1,15 @@
-import { expect, test } from "bun:test";
+import { describe, expect, test } from "bun:test";
 import { slugify } from "../src/slug";
 
-test("lowercases and joins words with dashes", () => {
-  expect(slugify("Hello World")).toBe("hello-world");
+describe("slugify", () => {
+  test("lowercases and joins words with dashes", () => {
+    expect(slugify("Hello World")).toBe("hello-world");
+  });
+
+  test("replaces punctuation and URL-reserved characters", () => {
+    expect(slugify("Hello, World!")).toBe("hello-world-");
+    expect(slugify("a/b?c#d")).toBe("a-b-c-d");
+    expect(slugify("../etc")).toBe("-etc");
+    expect(slugify("Tab\tSep\nLine")).toBe("tab-sep-line");
+  });
 });

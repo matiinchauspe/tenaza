@@ -93,6 +93,11 @@ effect = "human"
 # value, not per model or project.
 # threshold_tokens = 200000
 
+# Within this many tokens of the threshold, every tool call samples usage
+# (normally every 25th), so a dispatched run is nudged right after it
+# crosses. Each sample reads the whole transcript.
+# sample_margin_tokens = 50000
+
 [live]
 # Minutes a Session may go silent (no Event at all) before the Live surface
 # shows it as TRABADA instead of CORRIENDO (ticket 08, decision 04). 15 is

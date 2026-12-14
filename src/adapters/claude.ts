@@ -19,7 +19,7 @@ import { loadPolicy, policyWarning } from "../policy";
 import { buildSessionIndex } from "../sessions";
 import { captureProcessMarker, captureTerminalLocator } from "../terminallocator";
 import { measureContextTokens } from "../transcript";
-import { countToolCall, recordLastTool, shouldSampleOnToolCall, touchSession } from "../toolcalls";
+import { countToolCall, isWithinSampleMargin, recordLastTool, shouldSampleOnToolCall, touchSession } from "../toolcalls";
 
 /** `agent_id` is present only when this call happens inside a subagent; absent for the main session's own calls. */
 export interface ClaudeHookPayload {
@@ -674,6 +674,13 @@ function checkpointNudge(home: string, session: string): ClaudeContextOutput | u
   return { hookEventName: "PostToolUse", additionalContext: CHECKPOINT_NUDGE };
 }
 
+function nearThreshold(home: string, session: string): boolean {
+  const latest = readLatestUsageSample(home, session);
+  if (latest === undefined) return false;
+  const { thresholdTokens, sampleMarginTokens } = loadPolicy(home);
+  return isWithinSampleMargin(latest, thresholdTokens, sampleMarginTokens);
+}
+
 /**
  * PostToolUse: counts one tool call for the resolved Session, sampling
  * usage on exactly the 25th (and every 25th after). Keyed by
@@ -688,7 +695,7 @@ export function handlePostToolUse(home: string, payload: ClaudePostToolUsePayloa
   if (payload.tool_name) recordLastTool(home, session, payload.tool_name);
   backfillSessionStartedIfMissing(home, session, payload.cwd, payload.agent_id ? payload.session_id : undefined);
   const count = countToolCall(home, session);
-  if (shouldSampleOnToolCall(count)) {
+  if (shouldSampleOnToolCall(count, nearThreshold(home, session))) {
     sampleUsage(home, session, resolveSampleTranscriptPath(payload));
   }
   return checkpointNudge(home, session);

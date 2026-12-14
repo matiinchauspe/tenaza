@@ -2168,3 +2168,97 @@ describe("the `.labels` marker heals from the log instead of staying missing or 
     expect(response?.hookSpecificOutput?.additionalContext).toBe(CHECKPOINT_NUDGE);
   });
 });
+
+describe("PostToolUse samples every call once the latest sample is within the margin of the threshold", () => {
+  let home: string;
+  let transcript: string;
+
+  beforeEach(() => {
+    home = mkdtempSync(path.join(tmpdir(), "tenaza-claude-margin-"));
+    transcript = path.join(home, "transcript.jsonl");
+  });
+
+  afterEach(() => {
+    rmSync(home, { recursive: true, force: true });
+  });
+
+  function setContext(tokens: number): void {
+    writeFileSync(
+      transcript,
+      `${JSON.stringify({ type: "assistant", message: { usage: { input_tokens: tokens } } })}\n`,
+    );
+  }
+
+  async function toolCall(): Promise<Awaited<ReturnType<typeof handleClaudeHook>>> {
+    return handleClaudeHook(home, {
+      session_id: "sess-1",
+      hook_event_name: "PostToolUse",
+      transcript_path: transcript,
+    });
+  }
+
+  async function callsUpToFirstSample(tokens: number): Promise<void> {
+    setContext(tokens);
+    for (let i = 1; i <= 25; i++) await toolCall();
+  }
+
+  const sampleCount = () => readSessionEvents("sess-1", home).filter((e) => e.type === "usage.sampled").length;
+
+  test("below the margin, the 26th call does not sample — the 25-call cadence holds", async () => {
+    await callsUpToFirstSample(100_000);
+    expect(sampleCount()).toBe(1);
+
+    for (let i = 26; i < 50; i++) await toolCall();
+
+    expect(sampleCount()).toBe(1);
+    await toolCall();
+    expect(sampleCount()).toBe(2);
+  });
+
+  test("at the margin boundary (threshold minus margin), the very next call samples", async () => {
+    await callsUpToFirstSample(150_000);
+
+    await toolCall();
+
+    expect(sampleCount()).toBe(2);
+  });
+
+  test("within the margin, every call samples", async () => {
+    await callsUpToFirstSample(180_000);
+
+    for (let i = 0; i < 5; i++) await toolCall();
+
+    expect(sampleCount()).toBe(6);
+  });
+
+  test("a dispatched run crossing the threshold between two 25-call samples is nudged on the first call after crossing", async () => {
+    await handleClaudeHook(home, {
+      session_id: "sess-1",
+      hook_event_name: "PreToolUse",
+      tool_name: "Bash",
+      tool_input: { command: "tenaza label ticket=RES-1 base=main" },
+    });
+    await callsUpToFirstSample(190_000);
+    for (let i = 26; i < 31; i++) expect(await toolCall()).toBeUndefined();
+
+    setContext(205_000);
+    const response = await toolCall();
+
+    expect(response?.hookSpecificOutput?.additionalContext).toBe(CHECKPOINT_NUDGE);
+  });
+
+  test("[flag] sample_margin_tokens overrides the default margin", async () => {
+    mkdirSync(path.join(home, "config"), { recursive: true });
+    writeFileSync(path.join(home, "config", "policy.toml"), "[flag]\nsample_margin_tokens = 10000\n");
+    await callsUpToFirstSample(180_000);
+
+    await toolCall();
+    expect(sampleCount()).toBe(1);
+
+    setContext(195_000);
+    for (let i = 27; i <= 50; i++) await toolCall();
+    expect(sampleCount()).toBe(2);
+    await toolCall();
+    expect(sampleCount()).toBe(3);
+  });
+});

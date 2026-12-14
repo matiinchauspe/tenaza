@@ -25,8 +25,17 @@ export function countToolCall(home: string, session: string): number {
   return statSync(file).size;
 }
 
-export function shouldSampleOnToolCall(count: number): boolean {
-  return count % SAMPLE_EVERY_N_TOOL_CALLS === 0;
+export function shouldSampleOnToolCall(count: number, nearThreshold = false): boolean {
+  return nearThreshold || count % SAMPLE_EVERY_N_TOOL_CALLS === 0;
+}
+
+/** Never sampled is false; the 25-call cadence still takes the first sample. */
+export function isWithinSampleMargin(
+  latestSample: number | undefined,
+  thresholdTokens: number,
+  marginTokens: number,
+): boolean {
+  return latestSample !== undefined && latestSample >= thresholdTokens - marginTokens;
 }
 
 /**

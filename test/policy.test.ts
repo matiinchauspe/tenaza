@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import {
   DEFAULT_CONTEXT_THRESHOLD,
+  DEFAULT_SAMPLE_MARGIN_TOKENS,
   DEFAULT_STALL_MINUTES,
   DEFAULT_WAIT_SECONDS,
   MAX_WAIT_SECONDS,
@@ -81,6 +82,15 @@ threshold_tokens = 150000
     );
 
     expect(loadPolicy(home).thresholdTokens).toBe(150_000);
+  });
+
+  test("the sample margin defaults, and `[flag] sample_margin_tokens` overrides it", () => {
+    expect(loadPolicy(home).sampleMarginTokens).toBe(DEFAULT_SAMPLE_MARGIN_TOKENS);
+    expect(DEFAULT_SAMPLE_MARGIN_TOKENS).toBe(50_000);
+
+    writeFileSync(path.join(home, "config", "policy.toml"), "[flag]\nsample_margin_tokens = 30000\n");
+
+    expect(loadPolicy(home).sampleMarginTokens).toBe(30_000);
   });
 
   test("an absent policy file yields the default stall minutes (ticket 08)", () => {

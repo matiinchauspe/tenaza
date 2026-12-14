@@ -98,6 +98,10 @@ effect = "human"
 # crosses. Each sample reads the whole transcript.
 # sample_margin_tokens = 50000
 
+# A dispatched run past the threshold is nudged on the first tool call, then
+# only on every Nth call until it announces an exit verdict.
+# nudge_every_calls = 5
+
 [live]
 # Minutes a Session may go silent (no Event at all) before the Live surface
 # shows it as TRABADA instead of CORRIENDO (ticket 08, decision 04). 15 is

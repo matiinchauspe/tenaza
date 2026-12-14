@@ -8,6 +8,7 @@ import {
   handleClaudeHook,
   hasExitVerdict,
   isDispatchedRun,
+  isNudgeDue,
   LABEL_NOT_RECORDED,
   parseLabelCommand,
   shouldNudgeCheckpoint,
@@ -1658,6 +1659,20 @@ describe("shouldNudgeCheckpoint: pure, at/past/below/never", () => {
   });
 });
 
+describe("isNudgeDue: pure, immediate on a fresh crossing, then every Nth call", () => {
+  test.each([
+    [undefined, 5, true],
+    [0, 5, false],
+    [3, 5, false],
+    [4, 5, true],
+    [9, 5, true],
+    [0, 1, true],
+    [0, 0, true],
+  ])("isNudgeDue(%p, %p) -> %p", (callsSinceNudge, everyCalls, expected) => {
+    expect(isNudgeDue(callsSinceNudge, everyCalls)).toBe(expected);
+  });
+});
+
 describe("isDispatchedRun: pure, both labels / either alone / neither", () => {
   test.each([
     [{ ticket: "RES-1", base: "main" }, true],
@@ -1812,7 +1827,7 @@ describe("PostToolUse checkpoint nudge: nag a dispatched run past the threshold,
   test("a dispatched Session sent back with `verdict=pending` after an exit verdict is nudged again past the threshold", async () => {
     await label("sess-1", { ticket: "RES-1", base: "main", verdict: "done" });
     await label("sess-1", { verdict: "pending" });
-    for (let i = 1; i <= 25; i++) {
+    for (let i = 1; i < 25; i++) {
       await handleClaudeHook(home, {
         session_id: "sess-1",
         hook_event_name: "PostToolUse",
@@ -1820,14 +1835,14 @@ describe("PostToolUse checkpoint nudge: nag a dispatched run past the threshold,
       });
     }
 
-    const response = await handleClaudeHook(home, { session_id: "sess-1", hook_event_name: "PostToolUse" });
+    const response = await handleClaudeHook(home, { session_id: "sess-1", hook_event_name: "PostToolUse", transcript_path: fixture("above-threshold.jsonl") });
 
     expect(response?.hookSpecificOutput?.additionalContext).toBe(CHECKPOINT_NUDGE);
   });
 
   test("a `verdict` outside the exit list still gets nudged — an unknown value fails toward the nudge", async () => {
     await label("sess-1", { ticket: "RES-1", base: "main", verdict: "shipped" });
-    for (let i = 1; i <= 25; i++) {
+    for (let i = 1; i < 25; i++) {
       await handleClaudeHook(home, {
         session_id: "sess-1",
         hook_event_name: "PostToolUse",
@@ -1835,7 +1850,7 @@ describe("PostToolUse checkpoint nudge: nag a dispatched run past the threshold,
       });
     }
 
-    const response = await handleClaudeHook(home, { session_id: "sess-1", hook_event_name: "PostToolUse" });
+    const response = await handleClaudeHook(home, { session_id: "sess-1", hook_event_name: "PostToolUse", transcript_path: fixture("above-threshold.jsonl") });
 
     expect(response?.hookSpecificOutput?.additionalContext).toBe(CHECKPOINT_NUDGE);
   });
@@ -1853,22 +1868,6 @@ describe("PostToolUse checkpoint nudge: nag a dispatched run past the threshold,
     const response = await handleClaudeHook(home, { session_id: "sess-1", hook_event_name: "PostToolUse" });
 
     expect(response).toBeUndefined();
-  });
-
-  test("it repeats on every call past the threshold, not once — several successive calls each need no fresh sample to still be nudged", async () => {
-    await label("sess-1", { ticket: "RES-1", base: "main" });
-    for (let i = 1; i <= 25; i++) {
-      await handleClaudeHook(home, {
-        session_id: "sess-1",
-        hook_event_name: "PostToolUse",
-        transcript_path: fixture("above-threshold.jsonl"),
-      });
-    }
-
-    for (let i = 0; i < 3; i++) {
-      const response = await handleClaudeHook(home, { session_id: "sess-1", hook_event_name: "PostToolUse" });
-      expect(response?.hookSpecificOutput?.additionalContext).toBe(CHECKPOINT_NUDGE);
-    }
   });
 
   test("below the threshold, a dispatched Session gets nothing", async () => {
@@ -1937,7 +1936,7 @@ describe("PostToolUse checkpoint nudge: nag a dispatched run past the threshold,
 
   test("a subagent's own crossing nudges by agent_id, independent of its parent session — each needs its own labels", async () => {
     await label("sess-1", { ticket: "RES-1", base: "main" }, "agent-1");
-    for (let i = 1; i <= 25; i++) {
+    for (let i = 1; i < 25; i++) {
       await handleClaudeHook(home, {
         session_id: "sess-1",
         hook_event_name: "PostToolUse",
@@ -1950,19 +1949,20 @@ describe("PostToolUse checkpoint nudge: nag a dispatched run past the threshold,
       session_id: "sess-1",
       hook_event_name: "PostToolUse",
       agent_id: "agent-1",
+      agent_transcript_path: fixture("above-threshold.jsonl"),
     });
 
     expect(response?.hookSpecificOutput?.additionalContext).toBe(CHECKPOINT_NUDGE);
     // The parent carries no labels of its own (a subagent's announce never
     // reaches it) and was never sampled itself — unnudged on both counts.
-    const parentResponse = await handleClaudeHook(home, { session_id: "sess-1", hook_event_name: "PostToolUse" });
+    const parentResponse = await handleClaudeHook(home, { session_id: "sess-1", hook_event_name: "PostToolUse", transcript_path: fixture("above-threshold.jsonl") });
     expect(parentResponse).toBeUndefined();
   });
 
   test("labels accumulate across separate `tenaza label` calls, same as the log they mirror", async () => {
     await label("sess-1", { project: "acme" });
     await label("sess-1", { ticket: "RES-1", base: "main" });
-    for (let i = 1; i <= 25; i++) {
+    for (let i = 1; i < 25; i++) {
       await handleClaudeHook(home, {
         session_id: "sess-1",
         hook_event_name: "PostToolUse",
@@ -1970,7 +1970,7 @@ describe("PostToolUse checkpoint nudge: nag a dispatched run past the threshold,
       });
     }
 
-    const response = await handleClaudeHook(home, { session_id: "sess-1", hook_event_name: "PostToolUse" });
+    const response = await handleClaudeHook(home, { session_id: "sess-1", hook_event_name: "PostToolUse", transcript_path: fixture("above-threshold.jsonl") });
 
     expect(response?.hookSpecificOutput?.additionalContext).toBe(CHECKPOINT_NUDGE);
   });
@@ -2166,6 +2166,127 @@ describe("the `.labels` marker heals from the log instead of staying missing or 
     });
 
     expect(response?.hookSpecificOutput?.additionalContext).toBe(CHECKPOINT_NUDGE);
+  });
+});
+
+describe("PostToolUse spaces the checkpoint nudge: immediate on crossing, then every Nth call", () => {
+  let home: string;
+  let transcript: string;
+
+  beforeEach(() => {
+    home = mkdtempSync(path.join(tmpdir(), "tenaza-claude-spacing-"));
+    transcript = path.join(home, "transcript.jsonl");
+    setContext(205_000);
+  });
+
+  afterEach(() => {
+    rmSync(home, { recursive: true, force: true });
+  });
+
+  function setContext(tokens: number): void {
+    writeFileSync(
+      transcript,
+      `${JSON.stringify({ type: "assistant", message: { usage: { input_tokens: tokens } } })}\n`,
+    );
+  }
+
+  async function label(pairs: string): Promise<void> {
+    await handleClaudeHook(home, {
+      session_id: "sess-1",
+      hook_event_name: "PreToolUse",
+      tool_name: "Bash",
+      tool_input: { command: `tenaza label ${pairs}` },
+    });
+  }
+
+  /** Within the margin every call samples, so a call right after `setContext` reads the new level. */
+  async function nudged(): Promise<boolean> {
+    const response = await handleClaudeHook(home, {
+      session_id: "sess-1",
+      hook_event_name: "PostToolUse",
+      transcript_path: transcript,
+    });
+    return response?.hookSpecificOutput?.additionalContext === CHECKPOINT_NUDGE;
+  }
+
+  async function nudgePattern(calls: number): Promise<string> {
+    let out = "";
+    for (let i = 0; i < calls; i++) out += (await nudged()) ? "N" : ".";
+    return out;
+  }
+
+  /** The 25th call is the first sample, so calls after this are the counted ones. */
+  async function crossAt25(): Promise<void> {
+    for (let i = 1; i < 25; i++) await nudged();
+  }
+
+  test("the first call after crossing is nudged, then only every 5th call", async () => {
+    await label("ticket=RES-1 base=main");
+    await crossAt25();
+
+    expect(await nudgePattern(12)).toBe("N....N....N.");
+  });
+
+  test("[flag] nudge_every_calls overrides the spacing", async () => {
+    mkdirSync(path.join(home, "config"), { recursive: true });
+    writeFileSync(path.join(home, "config", "policy.toml"), "[flag]\nnudge_every_calls = 2\n");
+    await label("ticket=RES-1 base=main");
+    await crossAt25();
+
+    expect(await nudgePattern(6)).toBe("N.N.N.");
+  });
+
+  test("a run that announces verdict=checkpoint 3 calls after crossing gets exactly one nudge", async () => {
+    await label("ticket=RES-1 base=main");
+    await crossAt25();
+
+    const before = await nudgePattern(3);
+    await label("verdict=checkpoint");
+    const after = await nudgePattern(10);
+
+    expect(before + after).toBe("N..".concat(".".repeat(10)));
+  });
+
+  test("a reading that drops below the threshold resets the spacing, so the next crossing nudges at once", async () => {
+    await label("ticket=RES-1 base=main");
+    await crossAt25();
+    expect(await nudgePattern(3)).toBe("N..");
+
+    setContext(180_000);
+    expect(await nudgePattern(2)).toBe("..");
+
+    setContext(205_000);
+    expect(await nudgePattern(2)).toBe("N.");
+  });
+
+  test("a run sent back with verdict=pending after an exit verdict is nudged at once, not mid-spacing", async () => {
+    await label("ticket=RES-1 base=main");
+    await crossAt25();
+    expect(await nudgePattern(2)).toBe("N.");
+    await label("verdict=done");
+    await nudgePattern(1);
+    await label("verdict=pending");
+
+    expect(await nudgePattern(1)).toBe("N");
+  });
+
+  test("the spacing is per Session — a sibling's nudge never delays this one", async () => {
+    await label("ticket=RES-1 base=main");
+    await crossAt25();
+    expect(await nudgePattern(1)).toBe("N");
+
+    await handleClaudeHook(home, {
+      session_id: "sess-2",
+      hook_event_name: "PreToolUse",
+      tool_name: "Bash",
+      tool_input: { command: "tenaza label ticket=RES-2 base=main" },
+    });
+    for (let i = 1; i < 25; i++) {
+      await handleClaudeHook(home, { session_id: "sess-2", hook_event_name: "PostToolUse", transcript_path: transcript });
+    }
+    const other = await handleClaudeHook(home, { session_id: "sess-2", hook_event_name: "PostToolUse", transcript_path: transcript });
+
+    expect(other?.hookSpecificOutput?.additionalContext).toBe(CHECKPOINT_NUDGE);
   });
 });
 

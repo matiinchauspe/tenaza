@@ -50,6 +50,7 @@ export interface Policy {
   /** Past this, a Session is Flagged and a labelled dispatched run is nudged to checkpoint. */
   thresholdTokens: number;
   sampleMarginTokens: number;
+  nudgeEveryCalls: number;
   /**
    * How many minutes a Session may stay silent before the Live surface
    * reads it as TRABADA — `[live] stall_minutes` in `policy.toml`. Read
@@ -69,6 +70,8 @@ export interface Policy {
 export const DEFAULT_CONTEXT_THRESHOLD = 200_000;
 /** About 25 calls of growth at 2k tokens each, so a run cannot cross the threshold between two cadence samples unobserved. */
 export const DEFAULT_SAMPLE_MARGIN_TOKENS = 50_000;
+/** A run that obeys needs 2 to 8 calls to close its checkpoint, so 5 keeps it to one or two nudges. */
+export const DEFAULT_NUDGE_EVERY_CALLS = 5;
 export const DEFAULT_STALL_MINUTES = 15;
 export const DEFAULT_WAIT_SECONDS = 180;
 
@@ -87,7 +90,11 @@ export function effectiveWaitSeconds(policy: Pick<Policy, "waitSeconds">): numbe
 const PolicyFileSchema = z.object({
   rule: z.array(RuleSchema).optional(),
   flag: z
-    .object({ threshold_tokens: z.number().optional(), sample_margin_tokens: z.number().optional() })
+    .object({
+      threshold_tokens: z.number().optional(),
+      sample_margin_tokens: z.number().optional(),
+      nudge_every_calls: z.number().optional(),
+    })
     .optional(),
   live: z.object({ stall_minutes: z.number().optional(), wait_seconds: z.number().optional() }).optional(),
 });
@@ -96,6 +103,7 @@ const LkgFileSchema = z.object({
   rules: z.array(RuleSchema),
   thresholdTokens: z.number(),
   sampleMarginTokens: z.number().optional(),
+  nudgeEveryCalls: z.number().optional(),
   /** Optional so an LKG written before this field existed still parses — it degrades to the default instead of losing the whole cache. */
   stallMinutes: z.number().optional(),
   waitSeconds: z.number().optional(),
@@ -123,6 +131,7 @@ function readPolicyFile(home: string): PolicyFileReadResult {
         rules: parsed.rule ?? [],
         thresholdTokens: parsed.flag?.threshold_tokens ?? DEFAULT_CONTEXT_THRESHOLD,
         sampleMarginTokens: parsed.flag?.sample_margin_tokens ?? DEFAULT_SAMPLE_MARGIN_TOKENS,
+        nudgeEveryCalls: parsed.flag?.nudge_every_calls ?? DEFAULT_NUDGE_EVERY_CALLS,
         stallMinutes: parsed.live?.stall_minutes ?? DEFAULT_STALL_MINUTES,
         waitSeconds: parsed.live?.wait_seconds ?? DEFAULT_WAIT_SECONDS,
       },
@@ -148,6 +157,7 @@ function writeLkg(home: string, policy: Policy): void {
         rules: policy.rules,
         thresholdTokens: policy.thresholdTokens,
         sampleMarginTokens: policy.sampleMarginTokens,
+        nudgeEveryCalls: policy.nudgeEveryCalls,
         stallMinutes: policy.stallMinutes,
         waitSeconds: policy.waitSeconds,
         savedAt: new Date().toISOString(),
@@ -168,6 +178,7 @@ function readLkg(home: string): { policy: Policy; savedAt: string } | undefined 
         rules: parsed.rules,
         thresholdTokens: parsed.thresholdTokens,
         sampleMarginTokens: parsed.sampleMarginTokens ?? DEFAULT_SAMPLE_MARGIN_TOKENS,
+        nudgeEveryCalls: parsed.nudgeEveryCalls ?? DEFAULT_NUDGE_EVERY_CALLS,
         stallMinutes: parsed.stallMinutes ?? DEFAULT_STALL_MINUTES,
         waitSeconds: parsed.waitSeconds ?? DEFAULT_WAIT_SECONDS,
       },
@@ -182,6 +193,7 @@ const NO_RULES_POLICY: Policy = {
   rules: [],
   thresholdTokens: DEFAULT_CONTEXT_THRESHOLD,
   sampleMarginTokens: DEFAULT_SAMPLE_MARGIN_TOKENS,
+  nudgeEveryCalls: DEFAULT_NUDGE_EVERY_CALLS,
   stallMinutes: DEFAULT_STALL_MINUTES,
   waitSeconds: DEFAULT_WAIT_SECONDS,
 };

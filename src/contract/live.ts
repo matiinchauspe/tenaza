@@ -172,6 +172,8 @@ export const BoardSessionSchema = z.object({
    * raised this and can never answer it on the agent's behalf.
    */
   turnWait: TurnWaitSchema.optional(),
+  /** Set by any tool's PostToolUse, so it sees Read and Edit, which `lastSignal` never does. */
+  lastTool: z.object({ name: z.string(), ts: z.string() }).optional(),
 });
 export type BoardSession = z.infer<typeof BoardSessionSchema>;
 

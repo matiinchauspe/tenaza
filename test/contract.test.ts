@@ -341,3 +341,18 @@ describe("ticket 14: BoardSessionSchema's nativeWait field", () => {
     expect(() => BoardSessionSchema.parse(session)).toThrow();
   });
 });
+
+describe("BoardSessionSchema's lastTool field", () => {
+  test("accepts a session with no lastTool", () => {
+    expect(() => BoardSessionSchema.parse(makeSession())).not.toThrow();
+  });
+
+  test("accepts a session carrying lastTool { name, ts }", () => {
+    const session = makeSession({ lastTool: { name: "Read", ts: "2026-12-14T10:00:00.000Z" } });
+    expect(BoardSessionSchema.parse(session).lastTool).toEqual({ name: "Read", ts: "2026-12-14T10:00:00.000Z" });
+  });
+
+  test("rejects a lastTool missing its ts", () => {
+    expect(() => BoardSessionSchema.parse(makeSession({ lastTool: { name: "Read" } as never }))).toThrow();
+  });
+});

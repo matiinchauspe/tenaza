@@ -66,6 +66,14 @@ export function sessionTouchedPath(
   return path.join(sessionsDir(home), `${session}.touched`);
 }
 
+/** A sidecar, never an Event: PostToolUse fires for every tool and the log must not grow with it. */
+export function lastToolPath(
+  session: string,
+  home: string = tenazaHome(),
+): string {
+  return path.join(sessionsDir(home), `${session}.lasttool`);
+}
+
 /** A Session's latest usage sample, a plain number — never an Event: PostToolUse reads it on every call instead of replaying the log. */
 export function usageSampleMarkerPath(
   session: string,

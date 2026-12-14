@@ -637,6 +637,29 @@ describe("tenaza ui — the Daemon (ticket 07)", () => {
     }
   });
 
+  test("a PostToolUse for Read through `tenaza hook claude` reaches the SSE board as lastTool, and a later Edit replaces it", async () => {
+    const daemon = await spawnDaemon(["--port", "0"], { home, env: { TENAZA_SSE_POLL_MS: "50" } });
+    try {
+      const sse = await connectEvents(daemon.port);
+      await sse.nextEvent(2000);
+      type Frame = { sessions: { lastTool?: { name: string; ts: string } }[] };
+      const call = (tool: string): Promise<unknown> =>
+        runCli(["hook", "claude"], {
+          home,
+          stdin: JSON.stringify({ session_id: "sess-1", hook_event_name: "PostToolUse", tool_name: tool, cwd: home }),
+        });
+
+      await call("Read");
+      const afterRead = await sse.waitForEvent((frame) => (frame as Frame).sessions[0]?.lastTool?.name === "Read", 2000);
+      expect(typeof (afterRead as Frame).sessions[0]?.lastTool?.ts).toBe("string");
+
+      await call("Edit");
+      await sse.waitForEvent((frame) => (frame as Frame).sessions[0]?.lastTool?.name === "Edit", 2000);
+    } finally {
+      await daemon.stop();
+    }
+  });
+
   /**
    * Ticket 14, AC3: the counterpart to the regression test above — a REAL
    * ordinary PostToolUse call (no Rule match, below the 25th-call sample

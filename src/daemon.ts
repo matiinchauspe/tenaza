@@ -58,6 +58,7 @@ import {
   UnknownSessionError,
   type SessionNode,
 } from "./sessions";
+import { type LastTool, readLastTools } from "./toolcalls";
 import { detectRow, planFocus, reachFor, resolveTmuxOuterLive, type LiveFacts } from "./terminals";
 import { TENAZA_VERSION } from "./version";
 import index from "./ui/index.html";
@@ -203,6 +204,7 @@ function toBoardSession(
   resolutions: ReadonlyMap<string, ResolutionTraceEntry[]>,
   fullIndex: ReadonlyMap<string, SessionNode>,
   childrenOf: ReadonlyMap<string, SessionNode[]>,
+  lastTools: ReadonlyMap<string, LastTool>,
   resolveGitRoot?: (cwd: string) => string | undefined,
 ): BoardSession {
   const terminal = terminalInfoFor(node, fullIndex);
@@ -234,6 +236,7 @@ function toBoardSession(
     // `backgroundCount` is computed only when `turnWait` is present, so a
     // working/ended session never pays for a traversal nobody will read.
     turnWait: turnWait ? { since: turnWait, backgroundCount: countActiveDescendants(node.id, childrenOf) } : undefined,
+    lastTool: lastTools.get(node.id),
   };
 }
 
@@ -314,6 +317,7 @@ export function buildBoardPayload(
   // `countActiveDescendants` anyway, which is what makes reusing the
   // unfiltered structure here safe.
   const childrenOf = childrenIndex([...fullIndex.values()]);
+  const lastTools = readLastTools(home);
 
   return {
     v: 1,
@@ -322,7 +326,7 @@ export function buildBoardPayload(
       contextThresholdTokens: policy.thresholdTokens,
       waitSeconds: effectiveWaitSeconds(policy),
     },
-    sessions: visibleSessions.map((node) => toBoardSession(node, resolutions, fullIndex, childrenOf, resolveGitRoot)),
+    sessions: visibleSessions.map((node) => toBoardSession(node, resolutions, fullIndex, childrenOf, lastTools, resolveGitRoot)),
     inbox: deriveInbox(home, cache).map((row) => toBoardInboxItem(row, fullIndex, resolveGitRoot)),
   };
 }
@@ -353,7 +357,7 @@ function computeStateSignature(home: string): string {
   const dir = sessionsDir(home);
   if (existsSync(dir)) {
     for (const name of readdirSync(dir)
-      .filter((entry) => entry.endsWith(".jsonl") || entry.endsWith(".touched"))
+      .filter((entry) => entry.endsWith(".jsonl") || entry.endsWith(".touched") || entry.endsWith(".lasttool"))
       .sort()) {
       const stat = statSync(path.join(dir, name));
       parts.push(`${name}:${stat.mtimeMs}:${stat.size}`);

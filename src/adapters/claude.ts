@@ -159,11 +159,19 @@ const PURE_LABEL_RULE =
   "a label counts only when `tenaza label <key>=<value> …` runs as its own shell command, with single-word values";
 
 /**
- * The one line every observed Session gets in its own context — worded so
- * a caller finds it by shape without naming Tenaza, and as an offer, not
- * an order, since most Sessions have no caller that labels them.
+ * The checkpoint promise, word for word what a caller matches by shape to
+ * tell an observer that also signals a checkpoint from one that only labels.
+ * Changing a word silently drops that match.
  */
-export const ANNOUNCE_DECLARATION = `A session observer is watching this session, and a caller may label it: ${PURE_LABEL_RULE} — \`project\` groups sessions, and any other key is shown as given.`;
+export const CHECKPOINT_PROMISE =
+  "A dispatched run labelled with `ticket` and `base` will be told when to write its checkpoint and end.";
+
+/**
+ * The line every observed Session gets in its own context — worded so a
+ * caller finds it by shape without naming Tenaza, and as an offer, not an
+ * order, since most Sessions have no caller that labels them.
+ */
+export const ANNOUNCE_DECLARATION = `A session observer is watching this session, and a caller may label it: ${PURE_LABEL_RULE} — \`project\` groups sessions, and any other key is shown as given. ${CHECKPOINT_PROMISE}`;
 
 /**
  * Shell syntax that makes a command more than a pure label call — see

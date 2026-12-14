@@ -47,7 +47,7 @@ export function isMcpRule(rule: Rule): rule is McpRule {
 
 export interface Policy {
   rules: Rule[];
-  /** The context size past which a Session is Flagged; shown only, never enforced. */
+  /** Past this, a Session is Flagged and a labelled dispatched run is nudged to checkpoint. */
   thresholdTokens: number;
   /**
    * How many minutes a Session may stay silent before the Live surface

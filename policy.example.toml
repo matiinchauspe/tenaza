@@ -88,9 +88,9 @@ effect = "human"
 
 [flag]
 # The context size (tokens) past which a Session is Flagged in `status` and
-# `statusline` — shown, never enforced (q9). 200k is the shipped default;
-# uncomment and change it to override. The Live surface (ticket 08) marks
-# the same threshold on its context track.
+# `statusline`. It also triggers the checkpoint nudge for a dispatched run
+# labelled with `ticket` and `base`; nothing else is enforced. One global
+# value, not per model or project.
 # threshold_tokens = 200000
 
 [live]

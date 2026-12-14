@@ -19,7 +19,7 @@ import { loadPolicy, policyWarning } from "../policy";
 import { buildSessionIndex } from "../sessions";
 import { captureProcessMarker, captureTerminalLocator } from "../terminallocator";
 import { measureContextTokens } from "../transcript";
-import { countToolCall, shouldSampleOnToolCall, touchSession } from "../toolcalls";
+import { countToolCall, recordLastTool, shouldSampleOnToolCall, touchSession } from "../toolcalls";
 
 /** `agent_id` is present only when this call happens inside a subagent; absent for the main session's own calls. */
 export interface ClaudeHookPayload {
@@ -98,6 +98,7 @@ export interface ClaudePostToolUsePayload {
   agent_id?: string;
   /** The subagent's own transcript, when the payload carries it — wins over any derivation; see `resolveSampleTranscriptPath`. */
   agent_transcript_path?: string;
+  tool_name?: string;
   /** Read only to backfill a missing `session.started`; never otherwise. */
   cwd?: string;
 }
@@ -676,6 +677,7 @@ function checkpointNudge(home: string, session: string): ClaudeContextOutput | u
 export function handlePostToolUse(home: string, payload: ClaudePostToolUsePayload): ClaudeContextOutput | undefined {
   const session = payload.agent_id ?? payload.session_id;
   touchSession(home, session);
+  if (payload.tool_name) recordLastTool(home, session, payload.tool_name);
   backfillSessionStartedIfMissing(home, session, payload.cwd, payload.agent_id ? payload.session_id : undefined);
   const count = countToolCall(home, session);
   if (shouldSampleOnToolCall(count)) {

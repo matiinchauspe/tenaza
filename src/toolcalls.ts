@@ -1,6 +1,6 @@
-import { appendFileSync, mkdirSync, statSync } from "node:fs";
+import { appendFileSync, mkdirSync, readFileSync, readdirSync, renameSync, statSync, writeFileSync } from "node:fs";
 import path from "node:path";
-import { sessionTouchedPath, toolCallCounterPath } from "./paths";
+import { lastToolPath, sessionTouchedPath, sessionsDir, toolCallCounterPath } from "./paths";
 
 export const SAMPLE_EVERY_N_TOOL_CALLS = 25;
 
@@ -44,4 +44,42 @@ export function touchSession(home: string, session: string): void {
   } catch {
     // Deliberately empty.
   }
+}
+
+export interface LastTool {
+  name: string;
+  ts: string;
+}
+
+/** Write-then-rename so the Daemon never reads a half-written file; failure is swallowed, as display-only. */
+export function recordLastTool(home: string, session: string, name: string, now: Date = new Date()): void {
+  try {
+    const file = lastToolPath(session, home);
+    mkdirSync(path.dirname(file), { recursive: true });
+    const tmp = `${file}.${process.pid}.tmp`;
+    writeFileSync(tmp, JSON.stringify({ name, ts: now.toISOString() } satisfies LastTool));
+    renameSync(tmp, file);
+  } catch {}
+}
+
+export function readLastTools(home: string): Map<string, LastTool> {
+  const map = new Map<string, LastTool>();
+  const dir = sessionsDir(home);
+  let names: string[];
+  try {
+    names = readdirSync(dir);
+  } catch {
+    return map;
+  }
+  const suffix = ".lasttool";
+  for (const name of names) {
+    if (!name.endsWith(suffix)) continue;
+    try {
+      const parsed = JSON.parse(readFileSync(path.join(dir, name), "utf8"));
+      if (typeof parsed?.name === "string" && typeof parsed?.ts === "string") {
+        map.set(name.slice(0, -suffix.length), { name: parsed.name, ts: parsed.ts });
+      }
+    } catch {}
+  }
+  return map;
 }

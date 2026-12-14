@@ -20,6 +20,9 @@ import { appendEvent, appendHumanEvent, readSessionEvents } from "../../src/log"
 import { readNotificationRecorder } from "../../src/notify";
 import { renderSessionTree } from "../../src/sessions";
 import { sessionLabelsMarkerPath, sessionTouchedPath, usageSampleMarkerPath } from "../../src/paths";
+import { buildBoardPayload } from "../../src/daemon";
+import { parseBoardPayload } from "../../src/contract/live";
+import { sessionStartedEvent } from "../../src/contract/event";
 
 const fixture = (name: string) =>
   path.join(import.meta.dir, "..", "fixtures", "transcripts", name);
@@ -629,6 +632,59 @@ effect = "human"
 
     expect(response).toBeUndefined();
     expect(readSessionEvents("sess-1", home)).toHaveLength(0);
+  });
+
+  describe("last tool (board lastTool)", () => {
+    const lastToolOf = (session: string) =>
+      buildBoardPayload(home).sessions.find((s) => s.id === session)?.lastTool;
+
+    test("a PostToolUse for Read puts lastTool {name: Read, ts} on the board session", async () => {
+      const before = Date.now();
+      await handleClaudeHook(home, { session_id: "sess-1", hook_event_name: "PostToolUse", tool_name: "Read", cwd: home });
+      const lastTool = lastToolOf("sess-1");
+      expect(lastTool?.name).toBe("Read");
+      expect(new Date(lastTool!.ts).getTime()).toBeGreaterThanOrEqual(before);
+      expect(new Date(lastTool!.ts).getTime()).toBeLessThanOrEqual(Date.now());
+    });
+
+    test("a later PostToolUse for Edit on the same session replaces it", async () => {
+      await handleClaudeHook(home, { session_id: "sess-1", hook_event_name: "PostToolUse", tool_name: "Read", cwd: home });
+      await handleClaudeHook(home, { session_id: "sess-1", hook_event_name: "PostToolUse", tool_name: "Edit", cwd: home });
+      expect(lastToolOf("sess-1")?.name).toBe("Edit");
+    });
+
+    test("a subagent's PostToolUse sets lastTool on the subagent's own session, not its parent's", async () => {
+      appendEvent(home, sessionStartedEvent("parent-1", { runtime: "claude", cwd: home, capabilities: ["observe"] }));
+      await handleClaudeHook(home, { session_id: "parent-1", hook_event_name: "PostToolUse", tool_name: "Bash", cwd: home });
+      await handleClaudeHook(home, {
+        session_id: "parent-1",
+        agent_id: "agent-9",
+        hook_event_name: "PostToolUse",
+        tool_name: "WebSearch",
+        cwd: home,
+      });
+      expect(lastToolOf("agent-9")?.name).toBe("WebSearch");
+      expect(lastToolOf("parent-1")?.name).toBe("Bash");
+    });
+
+    test("a session with no tool call yet has no lastTool, and the payload stays valid", () => {
+      appendEvent(home, sessionStartedEvent("sess-1", { runtime: "claude", cwd: home, capabilities: ["observe"] }));
+      const payload = buildBoardPayload(home);
+      expect(payload.sessions[0]?.lastTool).toBeUndefined();
+      expect(parseBoardPayload(JSON.parse(JSON.stringify(payload)))).toBeDefined();
+    });
+
+    test("a PostToolUse carrying a tool name writes no Event beyond the backfilled session.started", async () => {
+      await handleClaudeHook(home, { session_id: "sess-1", hook_event_name: "PostToolUse", tool_name: "Grep", cwd: home });
+      await handleClaudeHook(home, { session_id: "sess-1", hook_event_name: "PostToolUse", tool_name: "Glob", cwd: home });
+      expect(readSessionEvents("sess-1", home).map((e) => e.type)).toEqual(["session.started"]);
+    });
+
+    test("a PostToolUse with no tool_name leaves any earlier lastTool alone", async () => {
+      await handleClaudeHook(home, { session_id: "sess-1", hook_event_name: "PostToolUse", tool_name: "Read", cwd: home });
+      await handleClaudeHook(home, { session_id: "sess-1", hook_event_name: "PostToolUse", cwd: home });
+      expect(lastToolOf("sess-1")?.name).toBe("Read");
+    });
   });
 
   test("PostToolUse counts are scoped per Session, never shared across sessions", async () => {

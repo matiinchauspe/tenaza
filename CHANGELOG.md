@@ -6,6 +6,25 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 release's own section here is what `.github/workflows/release.yml` publishes as that release's
 notes (`scripts/extract-changelog.sh`), with GitHub's own generated PR list appended below it.
 
+## [0.8.0] - 2026-12-14
+
+### Added
+
+- The line injected at `SessionStart` and `SubagentStart` now ends with a promise: a dispatched
+  run labelled with `ticket` and `base` will be told when to write its checkpoint and end. A
+  caller matches that sentence to know the observer signals a checkpoint, not only labels.
+- `[flag] sample_margin_tokens` (default 50000): within this many tokens of `threshold_tokens`,
+  every tool call samples usage instead of every 25th, so a run is nudged on the first call after
+  it crosses rather than up to 24 calls late.
+- `[flag] nudge_every_calls` (default 5): tool calls between two checkpoint nudges.
+
+### Changed
+
+- The checkpoint nudge fires on the first call past the threshold, then only every
+  `nudge_every_calls` calls, instead of on every call. The spacing resets when the reading drops
+  below the threshold and when the run announces an exit verdict, so a run sent back is nudged at
+  once.
+
 ## [0.7.0] - 2026-12-14
 
 ### Added

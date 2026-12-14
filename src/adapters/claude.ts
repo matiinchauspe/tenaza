@@ -1,4 +1,4 @@
-import { readFileSync, writeFileSync } from "node:fs";
+import { readFileSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import type { Action, Capability, NotificationKind } from "../contract/event";
 import {
@@ -14,12 +14,12 @@ import { decideAction } from "../decide";
 import { runSelfCheck } from "../health";
 import { appendEvent, readSessionEvents, sessionHasStarted } from "../log";
 import { maxUsageSample, notifyParked, notifyThresholdCrossed, shouldNotifyThresholdCrossing } from "../notify";
-import { sessionLabelsMarkerPath, usageSampleMarkerPath } from "../paths";
+import { nudgeSpacingMarkerPath, sessionLabelsMarkerPath, usageSampleMarkerPath } from "../paths";
 import { loadPolicy, policyWarning } from "../policy";
 import { buildSessionIndex } from "../sessions";
 import { captureProcessMarker, captureTerminalLocator } from "../terminallocator";
 import { measureContextTokens } from "../transcript";
-import { countToolCall, recordLastTool, shouldSampleOnToolCall, touchSession } from "../toolcalls";
+import { countToolCall, isWithinSampleMargin, recordLastTool, shouldSampleOnToolCall, touchSession } from "../toolcalls";
 
 /** `agent_id` is present only when this call happens inside a subagent; absent for the main session's own calls. */
 export interface ClaudeHookPayload {
@@ -159,11 +159,19 @@ const PURE_LABEL_RULE =
   "a label counts only when `tenaza label <key>=<value> …` runs as its own shell command, with single-word values";
 
 /**
- * The one line every observed Session gets in its own context — worded so
- * a caller finds it by shape without naming Tenaza, and as an offer, not
- * an order, since most Sessions have no caller that labels them.
+ * The checkpoint promise, word for word what a caller matches by shape to
+ * tell an observer that also signals a checkpoint from one that only labels.
+ * Changing a word silently drops that match.
  */
-export const ANNOUNCE_DECLARATION = `A session observer is watching this session, and a caller may label it: ${PURE_LABEL_RULE} — \`project\` groups sessions, and any other key is shown as given.`;
+export const CHECKPOINT_PROMISE =
+  "A dispatched run labelled with `ticket` and `base` will be told when to write its checkpoint and end.";
+
+/**
+ * The line every observed Session gets in its own context — worded so a
+ * caller finds it by shape without naming Tenaza, and as an offer, not an
+ * order, since most Sessions have no caller that labels them.
+ */
+export const ANNOUNCE_DECLARATION = `A session observer is watching this session, and a caller may label it: ${PURE_LABEL_RULE} — \`project\` groups sessions, and any other key is shown as given. ${CHECKPOINT_PROMISE}`;
 
 /**
  * Shell syntax that makes a command more than a pure label call — see
@@ -658,12 +666,59 @@ function readLabels(home: string, session: string): Record<string, string> {
   }
 }
 
-/** The latest sample, not the max: once a compaction lowers the reading, the next sample stops the nudge. */
+export function isNudgeDue(callsSinceNudge: number | undefined, everyCalls: number): boolean {
+  return callsSinceNudge === undefined || callsSinceNudge + 1 >= everyCalls;
+}
+
+function readCallsSinceNudge(home: string, session: string): number | undefined {
+  try {
+    const value = Number(readFileSync(nudgeSpacingMarkerPath(session, home), "utf8").trim());
+    return Number.isFinite(value) ? value : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+function writeCallsSinceNudge(home: string, session: string, calls: number | undefined): void {
+  try {
+    if (calls === undefined) rmSync(nudgeSpacingMarkerPath(session, home), { force: true });
+    else writeFileSync(nudgeSpacingMarkerPath(session, home), String(calls), "utf8");
+  } catch {
+    // A lost marker only makes the next call nudge again; it must not fail the hook.
+  }
+}
+
+/**
+ * The latest sample, not the max: once a compaction lowers the reading the nudge stops and the
+ * spacing resets; an exit verdict resets it too, so a run sent back is nudged at once.
+ */
 function checkpointNudge(home: string, session: string): ClaudeContextOutput | undefined {
   const labels = readLabels(home, session);
-  if (!isDispatchedRun(labels) || hasExitVerdict(labels)) return undefined;
-  if (!shouldNudgeCheckpoint(readLatestUsageSample(home, session), loadPolicy(home).thresholdTokens)) return undefined;
+  if (!isDispatchedRun(labels)) return undefined;
+  if (hasExitVerdict(labels)) {
+    writeCallsSinceNudge(home, session, undefined);
+    return undefined;
+  }
+  const { thresholdTokens, nudgeEveryCalls } = loadPolicy(home);
+  const latest = readLatestUsageSample(home, session);
+  if (!shouldNudgeCheckpoint(latest, thresholdTokens)) {
+    if (latest !== undefined) writeCallsSinceNudge(home, session, undefined);
+    return undefined;
+  }
+  const sinceNudge = readCallsSinceNudge(home, session);
+  if (!isNudgeDue(sinceNudge, nudgeEveryCalls)) {
+    writeCallsSinceNudge(home, session, (sinceNudge ?? 0) + 1);
+    return undefined;
+  }
+  writeCallsSinceNudge(home, session, 0);
   return { hookEventName: "PostToolUse", additionalContext: CHECKPOINT_NUDGE };
+}
+
+function nearThreshold(home: string, session: string): boolean {
+  const latest = readLatestUsageSample(home, session);
+  if (latest === undefined) return false;
+  const { thresholdTokens, sampleMarginTokens } = loadPolicy(home);
+  return isWithinSampleMargin(latest, thresholdTokens, sampleMarginTokens);
 }
 
 /**
@@ -680,7 +735,7 @@ export function handlePostToolUse(home: string, payload: ClaudePostToolUsePayloa
   if (payload.tool_name) recordLastTool(home, session, payload.tool_name);
   backfillSessionStartedIfMissing(home, session, payload.cwd, payload.agent_id ? payload.session_id : undefined);
   const count = countToolCall(home, session);
-  if (shouldSampleOnToolCall(count)) {
+  if (shouldSampleOnToolCall(count, nearThreshold(home, session))) {
     sampleUsage(home, session, resolveSampleTranscriptPath(payload));
   }
   return checkpointNudge(home, session);

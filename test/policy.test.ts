@@ -4,6 +4,8 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import {
   DEFAULT_CONTEXT_THRESHOLD,
+  DEFAULT_NUDGE_EVERY_CALLS,
+  DEFAULT_SAMPLE_MARGIN_TOKENS,
   DEFAULT_STALL_MINUTES,
   DEFAULT_WAIT_SECONDS,
   MAX_WAIT_SECONDS,
@@ -81,6 +83,24 @@ threshold_tokens = 150000
     );
 
     expect(loadPolicy(home).thresholdTokens).toBe(150_000);
+  });
+
+  test("the sample margin defaults, and `[flag] sample_margin_tokens` overrides it", () => {
+    expect(loadPolicy(home).sampleMarginTokens).toBe(DEFAULT_SAMPLE_MARGIN_TOKENS);
+    expect(DEFAULT_SAMPLE_MARGIN_TOKENS).toBe(50_000);
+
+    writeFileSync(path.join(home, "config", "policy.toml"), "[flag]\nsample_margin_tokens = 30000\n");
+
+    expect(loadPolicy(home).sampleMarginTokens).toBe(30_000);
+  });
+
+  test("the nudge spacing defaults to 5 calls, and `[flag] nudge_every_calls` overrides it", () => {
+    expect(loadPolicy(home).nudgeEveryCalls).toBe(DEFAULT_NUDGE_EVERY_CALLS);
+    expect(DEFAULT_NUDGE_EVERY_CALLS).toBe(5);
+
+    writeFileSync(path.join(home, "config", "policy.toml"), "[flag]\nnudge_every_calls = 3\n");
+
+    expect(loadPolicy(home).nudgeEveryCalls).toBe(3);
   });
 
   test("an absent policy file yields the default stall minutes (ticket 08)", () => {

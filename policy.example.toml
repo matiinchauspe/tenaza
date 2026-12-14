@@ -88,10 +88,19 @@ effect = "human"
 
 [flag]
 # The context size (tokens) past which a Session is Flagged in `status` and
-# `statusline` — shown, never enforced (q9). 200k is the shipped default;
-# uncomment and change it to override. The Live surface (ticket 08) marks
-# the same threshold on its context track.
+# `statusline`. It also triggers the checkpoint nudge for a dispatched run
+# labelled with `ticket` and `base`; nothing else is enforced. One global
+# value, not per model or project.
 # threshold_tokens = 200000
+
+# Within this many tokens of the threshold, every tool call samples usage
+# (normally every 25th), so a dispatched run is nudged right after it
+# crosses. Each sample reads the whole transcript.
+# sample_margin_tokens = 50000
+
+# A dispatched run past the threshold is nudged on the first tool call, then
+# only on every Nth call until it announces an exit verdict.
+# nudge_every_calls = 5
 
 [live]
 # Minutes a Session may go silent (no Event at all) before the Live surface

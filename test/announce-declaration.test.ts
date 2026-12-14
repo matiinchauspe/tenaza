@@ -56,15 +56,22 @@ describe("announce-declaration/01: the announce command is declared to every Ses
     });
   });
 
-  test("the declaration is one sentence and never names a harness", async () => {
+  const CHECKPOINT_SENTENCE =
+    "A dispatched run labelled with `ticket` and `base` will be told when to write its checkpoint and end.";
+
+  test("the declaration is one line, never names a harness, and promises the checkpoint signal verbatim", async () => {
     const line: string = (await sessionStart()).hookSpecificOutput.additionalContext;
 
     expect(line).not.toContain("\n");
-    expect(line.trim().match(/[.!?](\s|$)/g)).toHaveLength(1);
     expect(line.trim().endsWith(".")).toBe(true);
     expect(line.toLowerCase()).not.toContain("yunque");
     expect(line).toContain("project");
-    expect(line).toContain("single-word values"); // the parser takes no quoting — say so (announce-declaration/01 review)
+    expect(line).toContain("single-word values"); // the parser takes no quoting — say so
+    expect(line.endsWith(` ${CHECKPOINT_SENTENCE}`)).toBe(true); // a harness matches the line by this ending
+  });
+
+  test("a subagent sees the checkpoint sentence too", async () => {
+    expect((await subagentStart()).hookSpecificOutput.additionalContext).toContain(CHECKPOINT_SENTENCE);
   });
 
   test("a SubagentStart whose log write fails still declares, like SessionStart", async () => {

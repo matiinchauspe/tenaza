@@ -82,6 +82,14 @@ export function usageSampleMarkerPath(
   return path.join(sessionsDir(home), `${session}.usage`);
 }
 
+/** Calls since the last checkpoint nudge as a plain number; absent means nudge at once. */
+export function nudgeSpacingMarkerPath(
+  session: string,
+  home: string = tenazaHome(),
+): string {
+  return path.join(sessionsDir(home), `${session}.nudged`);
+}
+
 /** A Session's accumulated labels as JSON — a plain sidecar, never an Event, so reading them doesn't require replaying the log. */
 export function sessionLabelsMarkerPath(
   session: string,

@@ -3,7 +3,13 @@ import { chmodSync, existsSync, mkdirSync, mkdtempSync, rmSync, statSync } from 
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { sessionTouchedPath, toolCallCounterPath } from "../src/paths";
-import { countToolCall, SAMPLE_EVERY_N_TOOL_CALLS, shouldSampleOnToolCall, touchSession } from "../src/toolcalls";
+import {
+  countToolCall,
+  isWithinSampleMargin,
+  SAMPLE_EVERY_N_TOOL_CALLS,
+  shouldSampleOnToolCall,
+  touchSession,
+} from "../src/toolcalls";
 import { runCli } from "./support/cli";
 
 describe("countToolCall", () => {
@@ -109,5 +115,30 @@ describe("shouldSampleOnToolCall", () => {
   test("is false on counts between the 25-multiples", () => {
     expect(shouldSampleOnToolCall(26)).toBe(false);
     expect(shouldSampleOnToolCall(49)).toBe(false);
+  });
+});
+
+describe("shouldSampleOnToolCall near the threshold", () => {
+  test("samples on every count once the latest sample is within the margin", () => {
+    for (let i = 1; i <= 60; i++) {
+      expect(shouldSampleOnToolCall(i, true)).toBe(true);
+    }
+  });
+
+  test("keeps the 25-call cadence while the latest sample is outside the margin", () => {
+    expect(shouldSampleOnToolCall(24, false)).toBe(false);
+    expect(shouldSampleOnToolCall(25, false)).toBe(true);
+  });
+});
+
+describe("isWithinSampleMargin", () => {
+  test("is false when nothing was sampled yet — the cadence takes the first sample", () => {
+    expect(isWithinSampleMargin(undefined, 200_000, 50_000)).toBe(false);
+  });
+
+  test("is false just below threshold minus margin, true exactly at it and above", () => {
+    expect(isWithinSampleMargin(149_999, 200_000, 50_000)).toBe(false);
+    expect(isWithinSampleMargin(150_000, 200_000, 50_000)).toBe(true);
+    expect(isWithinSampleMargin(250_000, 200_000, 50_000)).toBe(true);
   });
 });

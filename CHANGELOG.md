@@ -6,6 +6,19 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 release's own section here is what `.github/workflows/release.yml` publishes as that release's
 notes (`scripts/extract-changelog.sh`), with GitHub's own generated PR list appended below it.
 
+## [0.7.0] - 2026-12-14
+
+### Added
+
+- Each Session on the Live surface's board payload carries `lastTool: { name, ts }`, the tool it
+  used last and when. Every tool's `PostToolUse` sets it, so Read, Grep, Edit and WebFetch show up
+  where before only Bash and MCP calls did. A subagent sets its own. No new Event is written.
+
+### Changed
+
+- While an agent is busy, the board pushes a frame on every poll tick, since each tool call
+  updates its Session's last tool.
+
 ## [0.6.0] - 2026-12-03
 
 ### Added

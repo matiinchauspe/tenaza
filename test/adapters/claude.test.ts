@@ -18,6 +18,7 @@ import { writeAlive } from "../../src/daemonlink";
 import { decideAction } from "../../src/decide";
 import { inboxIdentityHash } from "../../src/identity";
 import { appendEvent, appendHumanEvent, readSessionEvents } from "../../src/log";
+import { SAMPLE_EVERY_GROWTH_BYTES } from "../../src/toolcalls";
 import { readNotificationRecorder } from "../../src/notify";
 import { renderSessionTree } from "../../src/sessions";
 import { sessionLabelsMarkerPath, sessionTouchedPath, usageSampleMarkerPath } from "../../src/paths";
@@ -2381,5 +2382,73 @@ describe("PostToolUse samples every call once the latest sample is within the ma
     expect(sampleCount()).toBe(2);
     await toolCall();
     expect(sampleCount()).toBe(3);
+  });
+});
+
+describe("PostToolUse samples once the transcript has grown by the growth step, whatever the call count", () => {
+  let home: string;
+  let transcript: string;
+
+  beforeEach(() => {
+    home = mkdtempSync(path.join(tmpdir(), "tenaza-claude-growth-"));
+    transcript = path.join(home, "transcript.jsonl");
+    mkdirSync(path.join(home, "config"), { recursive: true });
+    writeFileSync(path.join(home, "config", "policy.toml"), "[flag]\nthreshold_tokens = 60000\n");
+    writeFileSync(transcript, "");
+  });
+
+  afterEach(() => {
+    rmSync(home, { recursive: true, force: true });
+  });
+
+  function grow(bytes: number, tokens: number): void {
+    const filler = JSON.stringify({ type: "user", message: { content: "x".repeat(bytes) } });
+    const usage = JSON.stringify({ type: "assistant", message: { usage: { input_tokens: tokens } } });
+    writeFileSync(transcript, `${readFileSync(transcript, "utf8")}${filler}\n${usage}\n`);
+  }
+
+  async function toolCall(): Promise<Awaited<ReturnType<typeof handleClaudeHook>>> {
+    return handleClaudeHook(home, { session_id: "sess-1", hook_event_name: "PostToolUse", transcript_path: transcript });
+  }
+
+  const sampleCount = () => readSessionEvents("sess-1", home).filter((e) => e.type === "usage.sampled").length;
+
+  test("a dispatched run that crosses the threshold in a few large calls is nudged on the call that crossed", async () => {
+    await handleClaudeHook(home, {
+      session_id: "sess-1",
+      hook_event_name: "PreToolUse",
+      tool_name: "Bash",
+      tool_input: { command: "tenaza label ticket=RES-1 base=main" },
+    });
+    grow(1_000, 25_000);
+    expect((await toolCall())?.hookSpecificOutput?.additionalContext).toBeUndefined();
+
+    grow(SAMPLE_EVERY_GROWTH_BYTES, 70_000);
+    const crossed = await toolCall();
+
+    expect(sampleCount()).toBe(1);
+    expect(crossed?.hookSpecificOutput?.additionalContext).toBe(CHECKPOINT_NUDGE);
+  });
+
+  test("growth below the step does not sample before the 25th call", async () => {
+    for (let i = 1; i < 25; i++) {
+      grow(Math.floor(SAMPLE_EVERY_GROWTH_BYTES / 30), 5_000);
+      await toolCall();
+    }
+    expect(sampleCount()).toBe(0);
+  });
+
+  test("the step counts from the last sample, not from the start", async () => {
+    grow(SAMPLE_EVERY_GROWTH_BYTES, 5_000);
+    await toolCall();
+    expect(sampleCount()).toBe(1);
+
+    grow(Math.floor(SAMPLE_EVERY_GROWTH_BYTES / 2), 6_000);
+    await toolCall();
+    expect(sampleCount()).toBe(1);
+
+    grow(Math.floor(SAMPLE_EVERY_GROWTH_BYTES / 2), 7_000);
+    await toolCall();
+    expect(sampleCount()).toBe(2);
   });
 });

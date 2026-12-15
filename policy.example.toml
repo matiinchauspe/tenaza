@@ -94,8 +94,8 @@ effect = "human"
 # threshold_tokens = 200000
 
 # Within this many tokens of the threshold, every tool call samples usage
-# (normally every 25th), so a dispatched run is nudged right after it
-# crosses. Each sample reads the whole transcript.
+# (normally every 25th, or once the transcript grows ~40KB), so a dispatched
+# run is nudged right after it crosses. Each sample reads the whole transcript.
 # sample_margin_tokens = 50000
 
 # A dispatched run past the threshold is nudged on the first tool call, then

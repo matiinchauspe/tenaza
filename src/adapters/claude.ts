@@ -1,4 +1,4 @@
-import { readFileSync, rmSync, writeFileSync } from "node:fs";
+import { readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import type { Action, Capability, NotificationKind } from "../contract/event";
 import {
@@ -14,7 +14,7 @@ import { decideAction } from "../decide";
 import { runSelfCheck } from "../health";
 import { appendEvent, readSessionEvents, sessionHasStarted } from "../log";
 import { maxUsageSample, notifyParked, notifyThresholdCrossed, shouldNotifyThresholdCrossing } from "../notify";
-import { nudgeSpacingMarkerPath, sessionLabelsMarkerPath, usageSampleMarkerPath } from "../paths";
+import { nudgeSpacingMarkerPath, sampledBytesMarkerPath, sessionLabelsMarkerPath, usageSampleMarkerPath } from "../paths";
 import { loadPolicy, policyWarning } from "../policy";
 import { buildSessionIndex } from "../sessions";
 import { captureProcessMarker, captureTerminalLocator } from "../terminallocator";
@@ -723,7 +723,9 @@ function nearThreshold(home: string, session: string): boolean {
 
 /**
  * PostToolUse: counts one tool call for the resolved Session, sampling
- * usage on exactly the 25th (and every 25th after). Keyed by
+ * usage on every 25th call, or sooner once the transcript has grown by
+ * `SAMPLE_EVERY_GROWTH_BYTES` since the last sample — a run reading big
+ * files crosses the threshold in fewer than 25 calls. Keyed by
  * `agent_id ?? session_id`, like `PreToolUse` — a subagent's own tool
  * calls must land in ITS log, never its parent's. Also touches the
  * session's activity marker on every call — never an Event, so this never
@@ -735,10 +737,38 @@ export function handlePostToolUse(home: string, payload: ClaudePostToolUsePayloa
   if (payload.tool_name) recordLastTool(home, session, payload.tool_name);
   backfillSessionStartedIfMissing(home, session, payload.cwd, payload.agent_id ? payload.session_id : undefined);
   const count = countToolCall(home, session);
-  if (shouldSampleOnToolCall(count, nearThreshold(home, session))) {
-    sampleUsage(home, session, resolveSampleTranscriptPath(payload));
+  const transcriptPath = resolveSampleTranscriptPath(payload);
+  const bytes = transcriptBytes(transcriptPath);
+  const grownBytes = bytes === undefined ? 0 : bytes - readSampledBytes(home, session);
+  if (shouldSampleOnToolCall(count, nearThreshold(home, session), grownBytes)) {
+    sampleUsage(home, session, transcriptPath);
+    if (bytes !== undefined) writeSampledBytes(home, session, bytes);
   }
   return checkpointNudge(home, session);
+}
+
+function transcriptBytes(transcriptPath: string | undefined): number | undefined {
+  if (!transcriptPath) return undefined;
+  try {
+    return statSync(transcriptPath).size;
+  } catch {
+    return undefined;
+  }
+}
+
+function readSampledBytes(home: string, session: string): number {
+  try {
+    const value = Number(readFileSync(sampledBytesMarkerPath(session, home), "utf8").trim());
+    return Number.isFinite(value) ? value : 0;
+  } catch {
+    return 0;
+  }
+}
+
+function writeSampledBytes(home: string, session: string, bytes: number): void {
+  try {
+    writeFileSync(sampledBytesMarkerPath(session, home), String(bytes), "utf8");
+  } catch {}
 }
 
 /**

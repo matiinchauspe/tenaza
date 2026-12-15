@@ -5,6 +5,12 @@ import { lastToolPath, sessionTouchedPath, sessionsDir, toolCallCounterPath } fr
 export const SAMPLE_EVERY_N_TOOL_CALLS = 25;
 
 /**
+ * A transcript takes at least ~3 bytes per token, so this step lets at most ~13k tokens pass
+ * unsampled — however few calls a run makes. One `Read` of a large file adds that in a single call.
+ */
+export const SAMPLE_EVERY_GROWTH_BYTES = 40_000;
+
+/**
  * Records one PostToolUse call for `session`, returning the new running
  * total. A plain file beside the session's own log, never an Event —
  * "a tool call happened" isn't part of the Event contract. `tenaza hook
@@ -25,11 +31,11 @@ export function countToolCall(home: string, session: string): number {
   return statSync(file).size;
 }
 
-export function shouldSampleOnToolCall(count: number, nearThreshold = false): boolean {
-  return nearThreshold || count % SAMPLE_EVERY_N_TOOL_CALLS === 0;
+export function shouldSampleOnToolCall(count: number, nearThreshold = false, grownBytes = 0): boolean {
+  return nearThreshold || grownBytes >= SAMPLE_EVERY_GROWTH_BYTES || count % SAMPLE_EVERY_N_TOOL_CALLS === 0;
 }
 
-/** Never sampled is false; the 25-call cadence still takes the first sample. */
+/** Never sampled is false; the call cadence or transcript growth takes the first sample. */
 export function isWithinSampleMargin(
   latestSample: number | undefined,
   thresholdTokens: number,

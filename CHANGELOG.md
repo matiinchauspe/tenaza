@@ -6,6 +6,15 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 release's own section here is what `.github/workflows/release.yml` publishes as that release's
 notes (`scripts/extract-changelog.sh`), with GitHub's own generated PR list appended below it.
 
+## [0.8.1] - 2026-12-15
+
+### Fixed
+
+- A dispatched run that crosses `threshold_tokens` in fewer than 25 tool calls is now nudged to
+  checkpoint. Usage is also sampled once the transcript has grown 40KB since the last sample, so
+  a run reading large files no longer reaches the threshold unsampled. Before, such a run went
+  from 25k to 159k context in 20 calls with no nudge.
+
 ## [0.8.0] - 2026-12-14
 
 ### Added

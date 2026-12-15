@@ -12,17 +12,17 @@
 class Tenaza < Formula
   desc "Decoupled control plane for coding agents: observe, enforce, show"
   homepage "https://github.com/matiinchauspe/tenaza"
-  version "0.8.0"
+  version "0.8.1"
   license "MIT"
 
   # The two sha256 values below are the real digests from the release's
   # checksums.txt — update-formula.sh overwrites both on every release.
   if Hardware::CPU.arm?
     url "https://github.com/matiinchauspe/tenaza/releases/download/v#{version}/tenaza-darwin-arm64"
-    sha256 "7c0284b73e74773b36eebad58d71d715636ca2439ddc0f920ae812baf5f89a39"
+    sha256 "acb7d1418110a9b01ed3261a6b3b0d27f5340a4ecc68685941dc1006a32dbe6e"
   else
     url "https://github.com/matiinchauspe/tenaza/releases/download/v#{version}/tenaza-darwin-x64"
-    sha256 "3a0ae062173360189e7b51a45ed7e1e795dff75b4bfedd12b21cbe30e8dcd82a"
+    sha256 "2233aea5d2da10e9b805ce026b9fa096565f722777c5455e8912fac1f520d3c1"
   end
 
   def install

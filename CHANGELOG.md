@@ -6,6 +6,15 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 release's own section here is what `.github/workflows/release.yml` publishes as that release's
 notes (`scripts/extract-changelog.sh`), with GitHub's own generated PR list appended below it.
 
+## [0.9.0] - 2026-12-17
+
+### Added
+
+- Each Session on the Live surface's board payload carries `tmux: { pane, socket }`, the tmux
+  pane it runs in and that tmux server's socket path, taken from the terminal locator the hook
+  already captures. A subagent carries its parent's pane. A Session outside tmux, or one whose
+  pane or socket was not captured, has no `tmux`. No new Event is written.
+
 ## [0.8.1] - 2026-12-15
 
 ### Fixed

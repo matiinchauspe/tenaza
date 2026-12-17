@@ -356,3 +356,18 @@ describe("BoardSessionSchema's lastTool field", () => {
     expect(() => BoardSessionSchema.parse(makeSession({ lastTool: { name: "Read" } as never }))).toThrow();
   });
 });
+
+describe("BoardSessionSchema's tmux field", () => {
+  test("accepts a session with no tmux", () => {
+    expect(BoardSessionSchema.parse(makeSession()).tmux).toBeUndefined();
+  });
+
+  test("round-trips tmux { pane, socket }", () => {
+    const tmux = { pane: "%3", socket: "/tmp/tmux-501/default" };
+    expect(BoardSessionSchema.parse(makeSession({ tmux })).tmux).toEqual(tmux);
+  });
+
+  test("rejects a tmux missing its pane", () => {
+    expect(() => BoardSessionSchema.parse(makeSession({ tmux: { socket: "/tmp/tmux-501/default" } as never }))).toThrow();
+  });
+});

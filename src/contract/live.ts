@@ -174,6 +174,8 @@ export const BoardSessionSchema = z.object({
   turnWait: TurnWaitSchema.optional(),
   /** Set by any tool's PostToolUse, so it sees Read and Edit, which `lastSignal` never does. */
   lastTool: z.object({ name: z.string(), ts: z.string() }).optional(),
+  /** The pane this Session runs in, or its parent's for a subagent. */
+  tmux: z.object({ pane: z.string(), socket: z.string() }).optional(),
 });
 export type BoardSession = z.infer<typeof BoardSessionSchema>;
 

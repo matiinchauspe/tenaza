@@ -36,6 +36,7 @@ import {
 } from "../src/daemon";
 import { inboxIdentityHash } from "../src/identity";
 import { deriveInbox } from "../src/inbox";
+import { parseBoardPayload } from "../src/contract/live";
 import { LIVE_ANSWER_CUTOFF_MS } from "../src/live";
 import { postLiveAnswer } from "../src/resolve";
 import { appendEvent, appendHumanEvent, createSessionLogCache, readHumanEvents, readSessionEvents } from "../src/log";
@@ -1843,6 +1844,91 @@ describe("buildBoardPayload — cached vs uncached (ticket 13, criterion 3)", ()
     const secondCall = JSON.stringify(buildBoardPayload(home, undefined, memoized));
     expect(calls).toBe(0);
     expect(secondCall).toBe(withoutMemo);
+  });
+});
+
+describe("buildBoardPayload — the session's tmux pane", () => {
+  let home: string;
+
+  beforeEach(() => {
+    home = mkdtempSync(path.join(tmpdir(), "tenaza-daemon-tmux-"));
+  });
+
+  afterEach(() => {
+    rmSync(home, { recursive: true, force: true });
+  });
+
+  const tmux = { pane: "%7", socket: "/tmp/tmux-501/default" };
+
+  test("a session whose locator captured a tmux pane and socket serves them as tmux", () => {
+    appendEvent(
+      home,
+      sessionStartedEvent("sess-1", {
+        runtime: "claude",
+        cwd: home,
+        capabilities: [],
+        terminal: { tmuxPane: tmux.pane, tmuxSocket: tmux.socket },
+      }),
+    );
+    const payload = buildBoardPayload(home);
+    expect(payload.sessions[0]?.tmux).toEqual(tmux);
+    expect(parseBoardPayload(JSON.parse(JSON.stringify(payload)))).toBeDefined();
+  });
+
+  test("a subagent serves its PARENT's tmux, never its own", () => {
+    appendEvent(
+      home,
+      sessionStartedEvent("sess-1", {
+        runtime: "claude",
+        cwd: home,
+        capabilities: [],
+        terminal: { tmuxPane: tmux.pane, tmuxSocket: tmux.socket },
+      }),
+    );
+    appendEvent(home, sessionStartedEvent("agent-1", { parent: "sess-1", runtime: "claude", cwd: home, capabilities: [] }));
+    const agent = buildBoardPayload(home).sessions.find((s) => s.id === "agent-1");
+    expect(agent?.tmux).toEqual(tmux);
+  });
+
+  test("a session with no tmux locator has no tmux key, and the payload still validates", () => {
+    appendEvent(
+      home,
+      sessionStartedEvent("sess-1", {
+        runtime: "claude",
+        cwd: home,
+        capabilities: [],
+        terminal: { termProgram: "Apple_Terminal", tty: "/dev/ttys003" },
+      }),
+    );
+    appendEvent(home, sessionStartedEvent("sess-2", { runtime: "claude", cwd: home, capabilities: [] }));
+    const payload = buildBoardPayload(home);
+    for (const session of payload.sessions) expect(session.tmux).toBeUndefined();
+    const wire = JSON.parse(JSON.stringify(payload));
+    expect(wire.sessions.every((s: object) => !("tmux" in s))).toBe(true);
+    expect(parseBoardPayload(wire)).toBeDefined();
+  });
+
+  test("a locator with a pane but no socket serves no tmux", () => {
+    appendEvent(
+      home,
+      sessionStartedEvent("sess-1", { runtime: "claude", cwd: home, capabilities: [], terminal: { tmuxPane: tmux.pane } }),
+    );
+    expect(buildBoardPayload(home).sessions[0]?.tmux).toBeUndefined();
+  });
+
+  test("serving tmux writes no Event", () => {
+    appendEvent(
+      home,
+      sessionStartedEvent("sess-1", {
+        runtime: "claude",
+        cwd: home,
+        capabilities: [],
+        terminal: { tmuxPane: tmux.pane, tmuxSocket: tmux.socket },
+      }),
+    );
+    const before = JSON.stringify(readSessionEvents("sess-1", home));
+    buildBoardPayload(home);
+    expect(JSON.stringify(readSessionEvents("sess-1", home))).toBe(before);
   });
 });
 

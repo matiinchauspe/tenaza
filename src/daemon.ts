@@ -182,11 +182,13 @@ function toActionSummary(action: Action): ActionSummary {
 function terminalInfoFor(
   node: SessionNode,
   fullIndex: ReadonlyMap<string, SessionNode>,
-): { reach: TerminalReach; appLabel: string | undefined; needsTcc: boolean } {
+): { reach: TerminalReach; appLabel: string | undefined; needsTcc: boolean; tmux: BoardSession["tmux"] } {
   const parent = node.parent !== undefined ? fullIndex.get(node.parent) : undefined;
   const locator = (parent ?? node).terminalLocator;
   const { level, appLabel, needsTcc } = reachFor(locator);
-  return { reach: level, appLabel, needsTcc };
+  const tmux =
+    locator?.tmuxPane && locator.tmuxSocket ? { pane: locator.tmuxPane, socket: locator.tmuxSocket } : undefined;
+  return { reach: level, appLabel, needsTcc, tmux };
 }
 
 /**
@@ -237,6 +239,7 @@ function toBoardSession(
     // working/ended session never pays for a traversal nobody will read.
     turnWait: turnWait ? { since: turnWait, backgroundCount: countActiveDescendants(node.id, childrenOf) } : undefined,
     lastTool: lastTools.get(node.id),
+    tmux: terminal.tmux,
   };
 }
 
@@ -251,7 +254,7 @@ function toBoardInboxItem(
   // observed (shouldn't happen — an Inbox item's own session always
   // carries at least its `action.decided` Event) degrades to "unknown,"
   // never a crash.
-  const terminal = session ? terminalInfoFor(session, fullIndex) : { reach: "unknown" as const, appLabel: undefined, needsTcc: false };
+  const terminal = session ? terminalInfoFor(session, fullIndex) : { reach: "unknown" as const, appLabel: undefined, needsTcc: false, tmux: undefined };
   return {
     id: row.id,
     sessionId: row.session,

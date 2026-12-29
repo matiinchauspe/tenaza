@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { inboxIdentityHash } from "../src/identity";
 import { deriveInbox } from "../src/inbox";
-import { readHumanEvents } from "../src/log";
+import { readHumanEvents, readSessionEvents } from "../src/log";
 import { runCli } from "./support/cli";
 import { spawnDaemon } from "./support/daemon";
 
@@ -61,13 +61,23 @@ wait_seconds = 5
     });
   }
 
+  /** The hook is a real process with no fixed startup time, so its own log line says when it holds. */
+  async function untilHeld(session: string): Promise<void> {
+    const deadline = Date.now() + 4_000;
+    while (readSessionEvents(session, home).length === 0) {
+      if (Date.now() > deadline) throw new Error(`${session}: the hook never logged a decision`);
+      await Bun.sleep(20);
+    }
+    expect(readSessionEvents(session, home)[0]).toMatchObject({ data: { decision: "held" } });
+  }
+
   test("approve, with a message: the held hook process returns allow + additionalContext, and the item closes as done", async () => {
     const daemon = await spawnDaemon(["--port", "0"], { home });
     try {
       // Started, deliberately NOT awaited yet — the hook subprocess is now
       // out there, holding and polling `state/human.jsonl` on its own.
       const hookPromise = startHoldingHook("sess-e2e-approve");
-      await Bun.sleep(150); // give it time to append the "held" line and start polling
+      await untilHeld("sess-e2e-approve");
 
       const fullId = fullIdFor("sess-e2e-approve");
       const res = await fetch(`http://127.0.0.1:${daemon.port}/items/${fullId}/answer`, {
@@ -95,7 +105,7 @@ wait_seconds = 5
     const daemon = await spawnDaemon(["--port", "0"], { home });
     try {
       const hookPromise = startHoldingHook("sess-e2e-reject");
-      await Bun.sleep(150);
+      await untilHeld("sess-e2e-reject");
 
       const fullId = fullIdFor("sess-e2e-reject");
       const res = await fetch(`http://127.0.0.1:${daemon.port}/items/${fullId}/answer`, {
@@ -124,7 +134,7 @@ wait_seconds = 5
       const daemon = await spawnDaemon(["--port", "0"], { home });
       try {
         const hookPromise = startHoldingHook("sess-e2e-reject-blank");
-        await Bun.sleep(150);
+        await untilHeld("sess-e2e-reject-blank");
 
         const fullId = fullIdFor("sess-e2e-reject-blank");
         await fetch(`http://127.0.0.1:${daemon.port}/items/${fullId}/answer`, {
@@ -144,7 +154,7 @@ wait_seconds = 5
     // `yun-diagnose-bug`, CI flake on the v0.2.0 release run: this exercises
     // the SAME real-subprocess-plus-real-Daemon seam as "the Daemon's own
     // heartbeat going stale mid-wait" below (two spawned processes, an HTTP
-    // round trip, a 150ms settle and at least one of the hook's own 500ms
+    // round trip and at least one of the hook's own 500ms
     // `waitForLiveAnswer` poll ticks) — never a hang, measured under
     // synthetic heavy CPU contention (Docker `--cpus=0.25`) to reliably
     // finish in ~7.3–7.8s and never longer. Bun's default per-test timeout
@@ -183,7 +193,7 @@ wait_seconds = 5
       const daemon = await spawnDaemon(["--port", "0"], { home });
       try {
         const hookPromise = startHoldingHook("sess-e2e-stale");
-        await Bun.sleep(150);
+        await untilHeld("sess-e2e-stale");
 
         const startedWaitingAt = Date.now();
         await daemon.stop(); // kills the Daemon — its heartbeat stops being refreshed and goes stale

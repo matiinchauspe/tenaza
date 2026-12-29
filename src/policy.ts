@@ -45,6 +45,10 @@ export function isMcpRule(rule: Rule): rule is McpRule {
   return "tool" in rule;
 }
 
+export function rulePattern(rule: Rule): string {
+  return isShellRule(rule) ? rule.match : rule.tool;
+}
+
 export interface Policy {
   rules: Rule[];
   /** Past this, a Session is Flagged and a labelled dispatched run is nudged to checkpoint. */
@@ -281,6 +285,18 @@ function matchByRawSubstring(command: string, rules: readonly ShellRule[]): Shel
   return rules.find((rule) => command.includes(rule.match));
 }
 
+/** Known to answer `--help` without acting; a script or a task runner may ignore it and run. */
+const HELP_SAFE_PROGRAMS: readonly string[] = ["gh", "git"];
+
+/**
+ * Only `<rule> --help` with nothing after it: further along, `--help` can belong to a command the
+ * reserved one launches. After a rule that ends in an option, it can be that option's value.
+ */
+function asksForHelp(ruleWords: readonly string[], argv: readonly string[]): boolean {
+  if (!HELP_SAFE_PROGRAMS.includes(ruleWords[0] ?? "") || ruleWords.at(-1)?.startsWith("-")) return false;
+  return argv.at(-1) === "--help" && matchesContiguousRun(ruleWords, argv.slice(-1 - ruleWords.length, -1));
+}
+
 function globToRegExp(glob: string): RegExp {
   const pattern = glob
     .split("*")
@@ -341,7 +357,8 @@ function mcpRuleMatches(rule: McpRule, action: McpAction): boolean {
  * matches when its words appear as a CONTIGUOUS RUN anywhere in some
  * executed command's argv — `timeout 60 gh pr merge 58` and `sudo gh pr
  * merge 58` match, while `rg "gh pr merge"`, a heredoc body or a commit
- * message never do, because a quoted string stays one argv word. A parse
+ * message never do, because a quoted string stays one argv word. Asking a
+ * reserved `gh` or `git` command for its `--help` does not match. A parse
  * failure falls back to the raw-substring match and reports `reason:
  * "parse_error"`; an `mcp` Action never takes this path, since there is no
  * parse to fail. Takes only the `rules` a Policy carries, never the whole
@@ -376,7 +393,7 @@ export async function matchRule(
 
   for (const rule of shellRules) {
     const ruleWords = words(rule.match);
-    if (parsed.commands.some((argv) => matchesContiguousRun(ruleWords, argv))) {
+    if (parsed.commands.some((argv) => matchesContiguousRun(ruleWords, argv) && !asksForHelp(ruleWords, argv))) {
       return { rule };
     }
   }

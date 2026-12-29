@@ -1,6 +1,6 @@
 import { type Action, actionDecidedEvent, approvalResolvedEvent, type Capability } from "./contract/event";
 import { isHeartbeatFresh, readAlive } from "./daemonlink";
-import { builtInFenceRule } from "./fence";
+import { matchBuiltInFence } from "./fence";
 import { inboxIdentityHash, shortHashAt } from "./identity";
 import { deriveInboxReport } from "./inbox";
 import { appendEventAtLine, appendHumanEvent } from "./log";
@@ -31,6 +31,8 @@ export type DecisionResult =
       rule: Rule;
       inboxId?: string;
       skippedLines?: number;
+      /** Set when only the command's text matched, because it could not be parsed. */
+      matchReason?: "parse_error";
       /** Set only on a live deny; it replaces the adapter's generic `denyMessage`. */
       reason?: string;
     };
@@ -102,8 +104,7 @@ export async function decideAction(
   capabilities: Capability[] = ["observe", "block"],
 ): Promise<DecisionResult> {
   const policy = loadPolicy(home);
-  const fenceRule = await builtInFenceRule(action);
-  const outcome = fenceRule ? { rule: fenceRule } : await matchRule(action, policy);
+  const outcome = (await matchBuiltInFence(action)) ?? (await matchRule(action, policy));
   if (!outcome) return { decision: "allow", logged: false };
   const { rule, reason } = outcome;
 
@@ -123,7 +124,7 @@ export async function decideAction(
   const heartbeatFresh = isHeartbeatFresh(readAlive(home), new Date());
   if (!heartbeatFresh) {
     const { inboxId, skippedLines } = await logHumanMatchAndNotify(home, session, action, "deny", rule, reason);
-    return { decision: "deny", logged: true, rule, inboxId, skippedLines };
+    return { decision: "deny", logged: true, rule, matchReason: reason, inboxId, skippedLines };
   }
 
   const { line, eventTs, inboxId, skippedLines } = await logHumanMatchAndNotify(
@@ -136,7 +137,7 @@ export async function decideAction(
   );
   if (line === undefined || eventTs === undefined || inboxId === undefined) {
     // A hold with no identity could never be answered, so it denies at once.
-    return { decision: "deny", logged: true, rule, inboxId, skippedLines };
+    return { decision: "deny", logged: true, rule, matchReason: reason, inboxId, skippedLines };
   }
 
   const fullId = inboxIdentityHash(session, line);
@@ -181,6 +182,6 @@ export async function decideAction(
     rule,
     inboxId,
     skippedLines,
-    reason: buildExpiryDenyMessage(freshShortId(home, fullId, inboxId)),
+    reason: buildExpiryDenyMessage(freshShortId(home, fullId, inboxId), rule, reason),
   };
 }

@@ -451,6 +451,21 @@ wait_seconds = 2
       expect(inbox).toHaveLength(1); // still open — never resolved
     });
 
+    test("the expiry wording names the rule, and says when the command could not be parsed", async () => {
+      writeAlive(home);
+      const reasonFor = async (command: string) => {
+        const result = await decideAction(home, "sess-1", { kind: "shell", command, tool: "Bash" });
+        return result.decision === "deny" ? result.reason : undefined;
+      };
+
+      const [clean, unparsed] = await Promise.all([
+        reasonFor("gh pr merge 58"),
+        reasonFor('echo "unterminated gh pr merge'),
+      ]);
+      expect(clean).toContain('(regla "gh pr merge")');
+      expect(unparsed).toContain("no se pudo interpretar el comando");
+    });
+
     test("TIME IS STATE: after expiry, the row's own decision line still reads 'held' — no second Event was ever written for the transition", async () => {
       writeAlive(home);
       await decideAction(home, "sess-1", { kind: "shell", command: "gh pr merge 58", tool: "Bash" });

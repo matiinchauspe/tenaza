@@ -15,7 +15,7 @@ import { runSelfCheck } from "../health";
 import { appendEvent, readSessionEvents, sessionHasStarted } from "../log";
 import { maxUsageSample, notifyParked, notifyThresholdCrossed, shouldNotifyThresholdCrossing } from "../notify";
 import { nudgeSpacingMarkerPath, sampledBytesMarkerPath, sessionLabelsMarkerPath, usageSampleMarkerPath } from "../paths";
-import { loadPolicy, policyWarning } from "../policy";
+import { loadPolicy, policyWarning, type Rule, rulePattern } from "../policy";
 import { buildSessionIndex } from "../sessions";
 import { captureProcessMarker, captureTerminalLocator } from "../terminallocator";
 import { measureContextTokens } from "../transcript";
@@ -256,9 +256,11 @@ export function parseLabelCommand(command: string): Record<string, string> | und
  * the same string `tenaza status`, the statusline and the notification
  * show, never a raw position.
  */
-export function denyMessage(inboxId: string | undefined): string {
+export function denyMessage(inboxId: string | undefined, rule: Rule, matchReason?: "parse_error"): string {
   const location = inboxId !== undefined ? `inbox ${inboxId}` : "the Inbox — run `tenaza status` to find it";
-  return `Reserved for the human, ${location}. Do not retry or work around it. Tell the user, and continue.`;
+  const named = `matched the rule "${rulePattern(rule)}"`;
+  const why = matchReason === "parse_error" ? `The command could not be parsed, and its text ${named}.` : `It ${named}.`;
+  return `Reserved for the human, ${location}. ${why} Do not retry or work around it. Tell the user, and continue.`;
 }
 
 function buildHookResponse(
@@ -418,9 +420,10 @@ async function decidePreToolUse(
   if (result.decision === "deny") {
     // result.reason carries the live-answering wording (a reject's own
     // message, the generic fallback, or the es-AR expiry text) when this
-    // deny came from a hold; denyMessage(inboxId) is the fallback when no
-    // Daemon answered.
-    return withSkippedLinesWarning(buildHookResponse("deny", result.reason ?? denyMessage(result.inboxId)), skippedLines);
+    // deny came from a hold; denyMessage is the fallback when no Daemon
+    // answered.
+    const reason = result.reason ?? denyMessage(result.inboxId, result.rule, result.matchReason);
+    return withSkippedLinesWarning(buildHookResponse("deny", reason), skippedLines);
   }
 
   // A live-answering APPROVE is the ONE allow that should skip Claude

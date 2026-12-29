@@ -5,7 +5,7 @@ import path from "node:path";
 import { liveAnsweredEvent } from "../src/contract/event";
 import { writeAlive } from "../src/daemonlink";
 import { decideAction } from "../src/decide";
-import { matchesBuiltInFence, runsTenazaFocus } from "../src/fence";
+import { matchesBuiltInFence, matchTenazaFocus } from "../src/fence";
 import { inboxIdentityHash } from "../src/identity";
 import { deriveInbox } from "../src/inbox";
 import { appendHumanEvent, readSessionEvents } from "../src/log";
@@ -281,7 +281,7 @@ describe("the built-in fence at the hook seam (ticket 09's own AC)", () => {
   });
 });
 
-describe("runsTenazaFocus — the verb, matched on the parsed command", () => {
+describe("matchTenazaFocus — the verb, matched on the parsed command", () => {
   test.each([
     ["the bare verb", "tenaza focus sess-1"],
     ["a path to the binary", "/usr/local/bin/tenaza focus sess-1"],
@@ -293,7 +293,7 @@ describe("runsTenazaFocus — the verb, matched on the parsed command", () => {
     ["a leading variable assignment", "TENAZA_HOME=/tmp/x tenaza focus sess-1"],
     ["a line that fails to parse falls back to the text", 'tenaza focus sess-1 "unterminated'],
   ])("matches %s", async (_label, command) => {
-    expect(await runsTenazaFocus(shell(command))).toBe(true);
+    expect(await matchTenazaFocus(shell(command))).toBeDefined();
   });
 
   test.each([
@@ -306,13 +306,13 @@ describe("runsTenazaFocus — the verb, matched on the parsed command", () => {
     ["focus as a later argument", "tenaza label focus=deep"],
     ["a binary that only ends in tenaza", "mytenaza focus sess-1"],
   ])("does not match %s", async (_label, command) => {
-    expect(await runsTenazaFocus(shell(command))).toBe(false);
+    expect(await matchTenazaFocus(shell(command))).toBeUndefined();
   });
 
   test("an mcp Action never matches", async () => {
-    expect(await runsTenazaFocus({ kind: "mcp", tool: "mcp__x__focus", args: { cmd: "tenaza focus a" } })).toBe(
-      false,
-    );
+    expect(
+      await matchTenazaFocus({ kind: "mcp", tool: "mcp__x__focus", args: { cmd: "tenaza focus a" } }),
+    ).toBeUndefined();
   });
 });
 
@@ -350,6 +350,15 @@ describe("tenaza focus through decideAction — held for the human like the writ
       type: "action.decided",
       data: { decision: "held" },
     });
+  });
+
+  test("a line that fails to parse is logged as parse_error, a clean one is not", async () => {
+    await decideAction(home, "sess-1", shell('echo "unterminated tenaza focus sess-2'));
+    await decideAction(home, "sess-1", shell("tenaza focus sess-2"));
+
+    const [unparsed, clean] = readSessionEvents("sess-1", home);
+    expect(unparsed).toMatchObject({ data: { rule: { reason: "parse_error" } } });
+    expect(clean).not.toMatchObject({ data: { rule: { reason: "parse_error" } } });
   });
 
   test("text that only mentions it is never logged", async () => {

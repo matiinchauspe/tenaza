@@ -51,9 +51,16 @@ describe("readLiveAnswer", () => {
 });
 
 describe("buildExpiryDenyMessage", () => {
-  test("matches the spec's own exact es-AR wording", () => {
-    expect(buildExpiryDenyMessage("3a7f")).toBe(
-      "nadie respondió; quedó como inbox 3a7f para que el humano lo corra",
+  test("names the inbox item and the rule that held the command", () => {
+    expect(buildExpiryDenyMessage("3a7f", { match: "gh pr merge", effect: "human" })).toBe(
+      'nadie respondió; quedó como inbox 3a7f para que el humano lo corra (regla "gh pr merge")',
+    );
+    expect(buildExpiryDenyMessage("3a7f", { tool: "mcp__neon__*", effect: "human" })).toContain('(regla "mcp__neon__*")');
+  });
+
+  test("says when the command could not be parsed, so a mention of the rule was enough", () => {
+    expect(buildExpiryDenyMessage("3a7f", { match: "gh pr merge", effect: "human" }, "parse_error")).toBe(
+      'nadie respondió; quedó como inbox 3a7f para que el humano lo corra (no se pudo interpretar el comando; por su texto saltó la regla "gh pr merge")',
     );
   });
 });

@@ -1,6 +1,6 @@
 import type { Action } from "./contract/event";
 import { DEFAULT_DAEMON_PORT } from "./paths";
-import type { Rule } from "./policy";
+import type { MatchOutcome, Rule } from "./policy";
 import { parseExecutedCommands } from "./shellparse";
 
 // A guardrail against honest mistakes, not a security boundary: agents run as the Daemon's user.
@@ -56,20 +56,24 @@ const FOCUS_VERB = "focus";
  * Matched only as the executed command, so `echo tenaza focus` never fires. Known, accepted miss:
  * a launcher in front of it (`timeout 5 tenaza focus`), which only a per-launcher table would catch.
  */
-export async function runsTenazaFocus(action: Action): Promise<boolean> {
-  if (action.kind !== "shell") return false;
+export async function matchTenazaFocus(action: Action): Promise<MatchOutcome | undefined> {
+  if (action.kind !== "shell") return undefined;
   const { command } = action;
-  if (!command.includes(TENAZA_BINARY) || !command.includes(FOCUS_VERB)) return false;
+  if (!command.includes(TENAZA_BINARY) || !command.includes(FOCUS_VERB)) return undefined;
 
   const parsed = await parseExecutedCommands(command);
   // A line that does not parse falls back to its text, so the fence never goes empty.
-  if (!parsed) return command.includes(`${TENAZA_BINARY} ${FOCUS_VERB}`);
+  if (!parsed) {
+    return command.includes(`${TENAZA_BINARY} ${FOCUS_VERB}`)
+      ? { rule: BUILT_IN_FOCUS_FENCE_RULE, reason: "parse_error" }
+      : undefined;
+  }
 
-  return parsed.commands.some(([name, verb]) => name?.split("/").pop() === TENAZA_BINARY && verb === FOCUS_VERB);
+  const runs = parsed.commands.some(([name, verb]) => name?.split("/").pop() === TENAZA_BINARY && verb === FOCUS_VERB);
+  return runs ? { rule: BUILT_IN_FOCUS_FENCE_RULE } : undefined;
 }
 
-export async function builtInFenceRule(action: Action): Promise<Rule | undefined> {
-  if (matchesBuiltInFence(action)) return BUILT_IN_FENCE_RULE;
-  if (await runsTenazaFocus(action)) return BUILT_IN_FOCUS_FENCE_RULE;
-  return undefined;
+export async function matchBuiltInFence(action: Action): Promise<MatchOutcome | undefined> {
+  if (matchesBuiltInFence(action)) return { rule: BUILT_IN_FENCE_RULE };
+  return matchTenazaFocus(action);
 }

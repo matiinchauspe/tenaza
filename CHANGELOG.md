@@ -6,6 +6,21 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 release's own section here is what `.github/workflows/release.yml` publishes as that release's
 notes (`scripts/extract-changelog.sh`), with GitHub's own generated PR list appended below it.
 
+## [0.9.1] - 2026-12-29
+
+### Changed
+
+- The message an agent reads when a command is held now names the rule that held it, with or
+  without the Daemon. When the command could not be parsed and only its text matched, the message
+  says so.
+
+### Fixed
+
+- Asking a reserved command for its help, such as `gh pr merge --help`, is no longer held. It
+  applies to rules that start with `gh` or `git` and do not end in an option, with nothing after
+  `--help`. Any other program is still held, since a script may ignore `--help` and run.
+- A `tenaza focus` hold caused by a command that could not be parsed is now logged with that reason.
+
 ## [0.9.0] - 2026-12-17
 
 ### Added

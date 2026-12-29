@@ -14,6 +14,11 @@
 # falls back to the old plain-substring check (`match` in
 # `command.includes(...)`) instead of going silent.
 #
+# `<match> --help`, with nothing after it, passes when `match` starts with
+# `gh` or `git` and does not end in an option. Any other program is held: a
+# script or a task runner may ignore `--help` and run. A shorter rule still
+# holds its subcommands' help: `gh pr` holds `gh pr merge --help`.
+#
 # An `mcp` Rule (`tool = "…"`, ticket 04, decision 07) matches an MCP tool
 # call by NAME — a glob where `*` is the only wildcard, e.g.
 # "mcp__*neon*__run_sql*" — with optional conditions on its arguments:

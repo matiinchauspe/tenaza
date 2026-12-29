@@ -266,6 +266,35 @@ describe("matchRule (ticket 03, decision 02): matching parsed commands, not raw 
     expect(await matchRule(action, policy)).toEqual({ rule: { match: "gh pr merge", effect: "human" } });
   });
 
+  test("asking for a reserved command's help is not running it", async () => {
+    const policy = { rules: [{ match: "gh pr merge", effect: "human" as const }] };
+    const held = async (command: string) => (await matchRule({ kind: "shell", command, tool: "Bash" }, policy)) !== undefined;
+
+    expect(await held("gh pr merge --help")).toBe(false);
+    expect(await held("gh pr merge --help | head -5")).toBe(false);
+    expect(await held("gh pr merge --help && gh pr merge 58")).toBe(true);
+    expect(await held("gh pr merge 58 --help")).toBe(true);
+    expect(await held("gh pr merge --help 58")).toBe(true);
+    expect(await held("gh pr merge -- --help")).toBe(true);
+    expect(await held('bash -c "gh pr merge --help"')).toBe(false);
+    expect(await held('bash -c "gh pr merge" --help')).toBe(true);
+    expect(await held('gh pr merge --help "unterminated')).toBe(true);
+  });
+
+  test.each([
+    ["a script, which may ignore --help and run", "./deploy.sh"],
+    ["a task runner, which hands --help to its script", "bun run deploy"],
+    ["an option that takes --help as its value", "git commit -m"],
+  ])("--help does not exempt %s", async (_label, match) => {
+    const action = { kind: "shell" as const, command: `${match} --help`, tool: "Bash" };
+    expect(await matchRule(action, { rules: [{ match, effect: "human" }] })).toEqual({ rule: { match, effect: "human" } });
+  });
+
+  test("a rule shorter than the subcommand still holds the subcommand's help", async () => {
+    const action = { kind: "shell" as const, command: "gh pr merge --help", tool: "Bash" };
+    expect(await matchRule(action, { rules: [{ match: "gh pr", effect: "human" }] })).toBeDefined();
+  });
+
   test("a parse failure falls back to the v0.1 raw-substring match and reports reason parse_error", async () => {
     const policy = { rules: [{ match: "gh pr merge", effect: "human" as const }] };
     const action = {

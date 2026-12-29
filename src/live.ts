@@ -1,5 +1,6 @@
 import { DEFAULT_HEARTBEAT_STALE_MS, isHeartbeatFresh, readAlive } from "./daemonlink";
 import { readHumanEventsTolerant } from "./log";
+import { type Rule, rulePattern } from "./policy";
 
 /**
  * Live answering's own hold/poll loop — reached only when a `human` match
@@ -35,8 +36,10 @@ export const LIVE_ANSWER_CUTOFF_MS = 2 * DEFAULT_LIVE_POLL_INTERVAL_MS;
 export const GENERIC_REJECT_REASON = "Rechazado por el humano — sin mensaje.";
 
 /** On expiry the item turns pending and stays open. Reused verbatim for the stale-heartbeat case too — functionally the same outcome: nobody answered. */
-export function buildExpiryDenyMessage(shortId: string): string {
-  return `nadie respondió; quedó como inbox ${shortId} para que el humano lo corra`;
+export function buildExpiryDenyMessage(shortId: string, rule: Rule, reason?: "parse_error"): string {
+  const named = `regla "${rulePattern(rule)}"`;
+  const why = reason === "parse_error" ? `no se pudo interpretar el comando; por su texto saltó la ${named}` : named;
+  return `nadie respondió; quedó como inbox ${shortId} para que el humano lo corra (${why})`;
 }
 
 export interface LiveAnswer {

@@ -1071,17 +1071,21 @@ wait_seconds = 2
     expect(reason).toMatch(/inbox [0-9a-f]{4,40} /);
   });
 
-  test("no Daemon up at all — the plain, unchanged deny wording, byte for byte with the pre-ticket-10 shape", async () => {
+  test.each([
+    ["gh pr merge 58", 'It matched the rule "gh pr merge".'],
+    ['echo "unterminated gh pr merge', 'The command could not be parsed, and its text matched the rule "gh pr merge".'],
+  ])("no Daemon up at all — the deny for %s names the rule", async (command, why) => {
     const response = await handleClaudeHook(home, {
       session_id: "sess-1",
       hook_event_name: "PreToolUse",
       tool_name: "Bash",
-      tool_input: { command: "gh pr merge 58" },
+      tool_input: { command },
     });
 
     expect(response?.hookSpecificOutput?.permissionDecision).toBe("deny");
     const reason = response?.hookSpecificOutput?.permissionDecisionReason ?? "";
-    expect(reason.toLowerCase()).toContain("reserved for the human");
+    expect(reason).toMatch(/^Reserved for the human, inbox [0-9a-f]{4,40}\. /);
+    expect(reason).toContain(why);
   });
 });
 

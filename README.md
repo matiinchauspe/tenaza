@@ -130,7 +130,8 @@ nothing instead of opening the board.
 
 When an agent runs a reserved command, the hook denies it and tells the agent to wait for you:
 
-> Reserved for the human, inbox dce9. Do not retry or work around it. Tell the user, and continue.
+> Reserved for the human, inbox dce9. It matched the rule "gh pr merge". Do not retry or work around
+> it. Tell the user, and continue.
 
 **With the Daemon running,** the agent's card shows the command with **aprobar** (approve, `a`)
 and **rechazar** (reject, `r`). Approve, and the agent's call goes through. Reject, and the agent
@@ -196,7 +197,7 @@ The starter Policy holds `gh pr merge` and `git worktree remove`. More examples 
 
 A Policy guards against honest mistakes. It is not a security boundary. A few shell forms are
 never matched on purpose: commands run over `ssh`, variable indirection, and scripts written to
-a file and run later.
+a file and run later. Asking a held `gh` or `git` command for its `--help` passes too.
 
 ## Commands
 
